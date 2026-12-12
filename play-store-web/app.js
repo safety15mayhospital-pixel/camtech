@@ -688,42 +688,135 @@ function recordTreasuryTx(type, accountId, amount, category, ref, note) {
 window.addEventListener('DOMContentLoaded', initApp);
 
 
-// ==================== نظام الفترة التجريبية (3 أيام) ====================
+// ==================== نظام الفترة التجريبية (3 أيام) والتفعيل بكود الجهاز ====================
 const TRIAL_DURATION_MS = 3 * 24 * 60 * 60 * 1000;
 const TRIAL_START_KEY = 'camtech_trial_start_v1';
+const TRIAL_END_KEY = 'camtech_trial_end_v1';
 const TRIAL_UNLOCK_KEY = 'camtech_trial_unlocked_v1';
-const TRIAL_ACTIVATION_CODE = 'CAMTECH-2026-PRO';
+const DEVICE_ID_KEY = 'camtech_device_id_v1';
+const USED_CODES_KEY = 'camtech_used_codes_v1';
+const LICENSE_SECRET = 'CamTech#2026!AlFath$ERP';
 let trialCheckTimer = null;
+
+function getDeviceId() {
+  let id = localStorage.getItem(DEVICE_ID_KEY);
+  if (id && /^CT-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(id)) return id;
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let raw = '';
+  try {
+    const arr = new Uint8Array(8);
+    crypto.getRandomValues(arr);
+    for (let i = 0; i < 8; i++) raw += chars[arr[i] % chars.length];
+  } catch (_) {
+    for (let i = 0; i < 8; i++) raw += chars[Math.floor(Math.random() * chars.length)];
+  }
+  id = `CT-${raw.slice(0, 4)}-${raw.slice(4, 8)}`;
+  localStorage.setItem(DEVICE_ID_KEY, id);
+  return id;
+}
+
+function hashLicensePart(str, seed) {
+  let h = seed >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b) >>> 0;
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35) >>> 0;
+  h ^= h >>> 16;
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = '';
+  let v = h >>> 0;
+  for (let i = 0; i < 4; i++) {
+    out += alphabet[v % alphabet.length];
+    v = Math.floor(v / alphabet.length) ^ ((h >>> (i * 5)) & 31);
+  }
+  return out;
+}
+
+function generateExpectedActivationCode(deviceId, plan) {
+  const payload = `${String(deviceId).trim().toUpperCase()}|${plan}|${LICENSE_SECRET}`;
+  const p1 = hashLicensePart(payload, 0x811c9dc5);
+  const p2 = hashLicensePart(payload + '#2', 0x9e3779b9);
+  return `CT-${plan}-${p1}-${p2}`;
+}
 
 function getTrialState() {
   if (localStorage.getItem(TRIAL_UNLOCK_KEY) === '1') {
     return { unlocked: true, expired: false, remainingMs: Infinity };
   }
-  let start = Number(localStorage.getItem(TRIAL_START_KEY) || 0);
-  if (!start || Number.isNaN(start)) {
-    start = Date.now();
-    localStorage.setItem(TRIAL_START_KEY, String(start));
+  const now = Date.now();
+  let end = Number(localStorage.getItem(TRIAL_END_KEY) || 0);
+  if (!end || Number.isNaN(end)) {
+    let start = Number(localStorage.getItem(TRIAL_START_KEY) || 0);
+    if (!start || Number.isNaN(start)) {
+      start = now;
+      localStorage.setItem(TRIAL_START_KEY, String(start));
+    }
+    end = start + TRIAL_DURATION_MS;
+    localStorage.setItem(TRIAL_END_KEY, String(end));
   }
-  const remainingMs = TRIAL_DURATION_MS - (Date.now() - start);
+  const remainingMs = end - now;
   return { unlocked: false, expired: remainingMs <= 0, remainingMs: Math.max(0, remainingMs) };
+}
+
+function copyDeviceId() {
+  const id = getDeviceId();
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(id).then(() => {
+      if (typeof showToast === 'function') showToast('تم نسخ كود الجهاز: ' + id, 'success');
+    }).catch(() => {});
+  } else {
+    const inp = document.getElementById('trial-device-id-box');
+    if (inp) { inp.select(); document.execCommand('copy'); }
+    if (typeof showToast === 'function') showToast('تم نسخ كود الجهاز: ' + id, 'success');
+  }
 }
 
 function submitTrialActivation() {
   const input = document.getElementById('trial-activation-input');
   const errEl = document.getElementById('trial-activation-error');
   const code = (input ? input.value : '').trim().toUpperCase();
-  if (code === TRIAL_ACTIVATION_CODE) {
+  const deviceId = getDeviceId();
+
+  const proCode = generateExpectedActivationCode(deviceId, 'PRO');
+  const y1Code = generateExpectedActivationCode(deviceId, 'Y1');
+  const m1Code = generateExpectedActivationCode(deviceId, 'M1');
+
+  let used = [];
+  try { used = JSON.parse(localStorage.getItem(USED_CODES_KEY) || '[]'); } catch (_) {}
+
+  if (code === proCode) {
     localStorage.setItem(TRIAL_UNLOCK_KEY, '1');
     const lockEl = document.getElementById('camtech-trial-lock');
     if (lockEl) lockEl.remove();
     const bannerEl = document.getElementById('camtech-trial-banner');
     if (bannerEl) bannerEl.remove();
     if (trialCheckTimer) clearInterval(trialCheckTimer);
-    if (typeof showToast === 'function') showToast('تم تفعيل برنامج CamTech بنجاح!', 'success');
+    if (typeof showToast === 'function') showToast('تم تفعيل النسخة الدائمة بنجاح!', 'success');
     return;
   }
+
+  if ((code === y1Code || code === m1Code) && !used.includes(code)) {
+    const extraDays = code === y1Code ? 365 : 30;
+    const baseTime = Math.max(Date.now(), Number(localStorage.getItem(TRIAL_END_KEY) || 0));
+    const newEnd = baseTime + extraDays * 24 * 60 * 60 * 1000;
+    localStorage.setItem(TRIAL_END_KEY, String(newEnd));
+    used.push(code);
+    localStorage.setItem(USED_CODES_KEY, JSON.stringify(used));
+    const lockEl = document.getElementById('camtech-trial-lock');
+    if (lockEl) lockEl.remove();
+    checkTrialStatus();
+    if (typeof showToast === 'function') showToast(`تم تمديد الاشتراك ${extraDays} يوماً بنجاح!`, 'success');
+    return;
+  }
+
   if (errEl) {
-    errEl.textContent = 'كود التفعيل غير صحيح، يرجى التأكد والمحاولة مرة أخرى.';
+    errEl.textContent = used.includes(code)
+      ? 'تم استخدام كود التمديد هذا مسبقاً على هذا الجهاز.'
+      : 'كود التفعيل غير صحيح أو غير مطابق لكود هذا الجهاز.';
     errEl.style.display = 'block';
   }
 }
@@ -735,16 +828,22 @@ function openTrialActivationModal() {
 function renderTrialLockOverlay(allowClose = false) {
   let el = document.getElementById('camtech-trial-lock');
   if (el) el.remove();
+  const deviceId = getDeviceId();
   el = document.createElement('div');
   el.id = 'camtech-trial-lock';
   el.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(10,15,22,0.92);backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;padding:16px;direction:rtl;';
   el.innerHTML = `
-    <div style="background:var(--surface,#111a27);color:var(--text,#f8fafc);border:1px solid rgba(59,130,246,0.35);border-radius:16px;max-width:420px;width:100%;padding:24px;box-shadow:0 20px 50px rgba(0,0,0,0.5);text-align:center;">
+    <div style="background:var(--surface,#111a27);color:var(--text,#f8fafc);border:1px solid rgba(59,130,246,0.35);border-radius:16px;max-width:440px;width:100%;padding:24px;box-shadow:0 20px 50px rgba(0,0,0,0.5);text-align:center;">
       <div style="font-size:20px;font-weight:800;margin-bottom:8px;">${allowClose ? 'تفعيل النسخة الكاملة — CamTech' : 'انتهت الفترة التجريبية المجانية (3 أيام)'}</div>
-      <p style="font-size:14px;opacity:0.85;line-height:1.7;margin-bottom:16px;">
-        ${allowClose ? 'أدخل كود التفعيل لإلغاء قيد الفترة التجريبية والاستمرار بدون حدود.' : 'شكراً لتجربتك برنامج CamTech. لمتابعة العمل والحفاظ على جميع بياناتك، يرجى إدخال كود التفعيل:'}
+      <p style="font-size:13px;opacity:0.85;line-height:1.7;margin-bottom:14px;">
+        ${allowClose ? 'أرسل كود الجهاز للدعم الفني للحصول على كود التفعيل الخاص بجهازك:' : 'شكراً لتجربتك برنامج CamTech. لمتابعة العمل والحفاظ على جميع بياناتك، أرسل كود الجهاز للدعم ثم أدخل كود التفعيل:'}
       </p>
-      <input id="trial-activation-input" type="text" dir="ltr" placeholder="أدخل كود التفعيل" style="width:100%;padding:12px;border-radius:10px;border:1px solid rgba(148,163,184,0.35);background:rgba(15,23,42,0.7);color:#fff;font-size:15px;text-align:center;margin-bottom:10px;box-sizing:border-box;">
+      <div style="background:rgba(15,23,42,0.85);border:1px dashed rgba(59,130,246,0.5);border-radius:10px;padding:10px 12px;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;">
+        <span style="font-size:12px;opacity:0.75;">كود الجهاز:</span>
+        <input id="trial-device-id-box" type="text" readonly value="${deviceId}" dir="ltr" style="background:transparent;border:none;color:#38bdf8;font-weight:800;font-size:15px;letter-spacing:1px;width:155px;text-align:center;outline:none;">
+        <button type="button" onclick="copyDeviceId()" style="background:rgba(56,189,248,0.18);color:#38bdf8;border:1px solid rgba(56,189,248,0.4);border-radius:8px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer;">نسخ</button>
+      </div>
+      <input id="trial-activation-input" type="text" dir="ltr" placeholder="أدخل كود التفعيل (مثال: CT-PRO-XXXX-XXXX)" style="width:100%;padding:12px;border-radius:10px;border:1px solid rgba(148,163,184,0.35);background:rgba(15,23,42,0.7);color:#fff;font-size:15px;text-align:center;margin-bottom:10px;box-sizing:border-box;">
       <div id="trial-activation-error" style="display:none;color:#f87171;font-size:13px;margin-bottom:10px;"></div>
       <div style="display:flex;gap:8px;justify-content:center;">
         <button type="button" onclick="submitTrialActivation()" style="flex:1;padding:11px 16px;border-radius:10px;border:none;background:#2563eb;color:#fff;font-weight:700;font-size:14px;cursor:pointer;">تفعيل البرنامج</button>
@@ -770,7 +869,7 @@ function renderTrialBanner(remainingMs) {
     banner.style.cssText = 'position:fixed;bottom:12px;left:12px;z-index:9990;background:rgba(15,23,42,0.92);color:#e2e8f0;border:1px solid rgba(59,130,246,0.4);border-radius:999px;padding:6px 12px;font-size:12px;display:flex;align-items:center;gap:8px;box-shadow:0 6px 20px rgba(0,0,0,0.3);direction:rtl;';
     document.body.appendChild(banner);
   }
-  banner.innerHTML = `<span>تجربة مجانية: متبقي <strong>${days}</strong> يوم و<strong>${hours}</strong> ساعة</span><button type="button" onclick="openTrialActivationModal()" style="background:#2563eb;color:#fff;border:none;border-radius:999px;padding:3px 10px;font-size:11px;font-weight:700;cursor:pointer;">تفعيل</button>`;
+  banner.innerHTML = `<span>متبقي: <strong>${days}</strong> يوم و<strong>${hours}</strong> ساعة</span><button type="button" onclick="openTrialActivationModal()" style="background:#2563eb;color:#fff;border:none;border-radius:999px;padding:3px 10px;font-size:11px;font-weight:700;cursor:pointer;">تفعيل</button>`;
 }
 
 function checkTrialStatus() {
@@ -790,6 +889,7 @@ function checkTrialStatus() {
 }
 
 function initTrialGuard() {
+  getDeviceId();
   checkTrialStatus();
   if (trialCheckTimer) clearInterval(trialCheckTimer);
   trialCheckTimer = setInterval(checkTrialStatus, 60000);
