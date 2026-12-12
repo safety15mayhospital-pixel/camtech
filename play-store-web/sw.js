@@ -1,4 +1,4 @@
-﻿const CACHE_NAME = 'camtech-v7';
+const CACHE_NAME = 'camtech-v8';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -52,4 +52,3 @@ self.addEventListener('fetch', (event) => {
       .catch(() => caches.match(event.request))
   );
 });
-
