@@ -82,7 +82,7 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/SecuTech-ERP.apk
 
       - name: Sign AAB (if keystore secrets are configured)
-        if: ${{ inputs.build_target == 'both' && secrets.KEYSTORE_BASE64 != '' }}
+        if: false
         run: |
           echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > cap-build/release.jks
           jarsigner -verbose -sigalg SHA256withRSA -digestalg SHA-256 \
