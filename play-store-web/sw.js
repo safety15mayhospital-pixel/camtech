@@ -1,4 +1,4 @@
-const CACHE_NAME = 'secutech-erp-v6';
+﻿const CACHE_NAME = 'camtech-v7';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -52,3 +52,4 @@ self.addEventListener('fetch', (event) => {
       .catch(() => caches.match(event.request))
   );
 });
+

@@ -1,16 +1,16 @@
-name: Build Android App (Capacitor)
+﻿name: Build Android App (Capacitor)
 
 on:
   workflow_dispatch:
     inputs:
       app_id:
-        description: 'Android Package ID (e.g. com.secutech.erp)'
+        description: 'Android Package ID (e.g. com.camtech.erp)'
         required: true
-        default: 'com.secutech.erp'
+        default: 'com.camtech.erp'
       app_name:
         description: 'App Display Name'
         required: true
-        default: 'SecuTech ERP'
+        default: 'CamTech'
       version_name:
         description: 'Version Name'
         required: true
@@ -78,7 +78,7 @@ jobs:
           else
             ./gradlew assembleDebug
           fi
-          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/SecuTech-ERP.apk
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/CamTech.apk
 
       - name: Sign AAB (if keystore secrets are configured)
         if: false
@@ -94,8 +94,9 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SecuTech-ERP-APK
+          name: CamTech-APK
           path: |
-            cap-build/android/app/build/outputs/apk/debug/SecuTech-ERP.apk
+            cap-build/android/app/build/outputs/apk/debug/CamTech.apk
             cap-build/android/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: ignore
+
