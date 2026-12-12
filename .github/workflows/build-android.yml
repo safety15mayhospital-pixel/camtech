@@ -67,7 +67,6 @@ jobs:
           done
           sed -i 's/versionCode 1/versionCode ${{ inputs.version_code }}/' android/app/build.gradle
           sed -i 's/versionName "1.0"/versionName "${{ inputs.version_name }}"/' android/app/build.gradle
-          sed -i 's/<application/<application android:supportsRtl="true"/' android/app/src/main/AndroidManifest.xml
           npx cap sync android
 
       - name: Build Android APK (and AAB if selected)
