@@ -1,0 +1,898 @@
+'use strict';
+
+// ============================================================================
+// 10. العملاء والفنيين (Customers & Technicians)
+// ============================================================================
+APP.views.customers = function (el) {
+  const db = APP.db;
+  const tab = APP._custTab || 'customers';
+
+  el.innerHTML = `
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+      <div class="tabs-bar">
+        <button class="tab-btn ${tab === 'customers' ? 'active' : ''}" onclick="APP._custTab='customers'; refreshCurrentView()">${icon('customers', 15)} العملاء والشركات (${db.customers.length})</button>
+        <button class="tab-btn ${tab === 'techs' ? 'active' : ''}" onclick="APP._custTab='techs'; refreshCurrentView()">${icon('maintenance', 15)} الفنيين والمهندسين (${db.technicians.length})</button>
+      </div>
+      <div class="flex gap-2">
+        ${tab === 'customers'
+          ? `<button class="btn btn-primary" onclick="openCustomerModal()">${icon('plus', 15)} إضافة عميل</button>`
+          : `<button class="btn btn-primary" onclick="openTechModal()">${icon('plus', 15)} إضافة فني / مهندس</button>`}
+      </div>
+    </div>
+
+    ${tab === 'customers' ? `
+      <div class="card card-pad">
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>العميل</th><th>النوع</th><th>الهاتف</th><th>العنوان</th><th>المديونية المستحقة</th><th>إجراءات</th></tr></thead>
+            <tbody>
+              ${(db.customers || []).map(c => `
+                <tr>
+                  <td><div class="font-bold">${esc(c.name)}</div><div class="text-xs text-muted">${esc(c.notes || '')}</div></td>
+                  <td><span class="badge badge-slate">${esc(c.type)}</span></td>
+                  <td>${esc(c.phone)}</td>
+                  <td class="text-xs">${esc(c.address)}</td>
+                  <td class="font-black ${num(c.balance) > 0 ? 'text-amber' : 'text-green'}">${fmtMoney(c.balance)}</td>
+                  <td>
+                    <div class="flex gap-1">
+                      ${num(c.balance) > 0 ? `<button class="btn btn-success btn-sm" onclick="collectCustomerDebtModal('${esc(c.id)}')">${icon('dollar', 13)} تحصيل</button>` : ''}
+                      <button class="btn btn-ghost btn-sm" onclick="printCustomerStatement('${esc(c.id)}')">${icon('printer', 13)} كشف حساب</button>
+                      ${c.id !== 'CUST-00' ? `<button class="btn btn-ghost btn-sm" onclick="openCustomerModal('${esc(c.id)}')">${icon('edit', 13)}</button>` : ''}
+                    </div>
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    ` : `
+      <div class="grid grid-3">
+        ${(db.technicians || []).map(t => {
+          const prjs = (db.projects || []).filter(p => p.technicianId === t.id);
+          const tix = (db.maintenanceTickets || []).filter(m => m.technicianId === t.id);
+          const installSum = prjs.reduce((s, p) => s + num(p.installFee), 0);
+          const estComm = Math.round((installSum * num(t.commissionPct)) / 100);
+          return `
+            <div class="card card-pad flex flex-col gap-2">
+              <div class="flex justify-between items-start">
+                <div>
+                  <h3 class="font-black text-base">${esc(t.name)}</h3>
+                  <div class="text-xs text-accent">${esc(t.specialty)}</div>
+                  <div class="text-xs text-muted">${esc(t.phone)}</div>
+                </div>
+                <button class="btn btn-ghost btn-sm" onclick="openTechModal('${esc(t.id)}')">${icon('edit', 13)}</button>
+              </div>
+              <div class="elevated p-2 grid grid-2 gap-2 text-xs">
+                <div><span class="text-muted">الراتب الأساسي</span><div class="font-bold">${fmtMoney(t.baseSalary)}</div></div>
+                <div><span class="text-muted">نسبة التركيبات</span><div class="font-bold">${t.commissionPct}% (${fmtMoney(estComm)})</div></div>
+                <div><span class="text-muted">مشاريع / صيانة</span><div class="font-bold">${prjs.length} مشروع / ${tix.length} تذكرة</div></div>
+                <div><span class="text-muted">عهدة نقدية معه</span><div class="font-bold text-amber">${fmtMoney(t.custodyBalance)}</div></div>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `}
+  `;
+};
+
+window.openCustomerModal = function (custId = null) {
+  const c = custId ? APP.db.customers.find(x => x.id === custId) : null;
+  openModal(c ? 'تعديل بيانات عميل' : 'إضافة عميل جديد', `
+    <div class="grid grid-2 gap-3">
+      <div><label class="field-label">الاسم</label><input id="cm-name" type="text" value="${esc(c ? c.name : '')}"></div>
+      <div><label class="field-label">الهاتف</label><input id="cm-phone" type="text" value="${esc(c ? c.phone : '')}"></div>
+      <div><label class="field-label">التصنيف</label><select id="cm-type">${['فرد', 'شركة', 'تجاري', 'مصنع'].map(t => `<option ${c && c.type === t ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+      <div><label class="field-label">الرصيد الافتتاحي / المديونية</label><input id="cm-bal" type="number" value="${c ? num(c.balance) : 0}"></div>
+    </div>
+    <div class="mt-2"><label class="field-label">العنوان</label><input id="cm-addr" type="text" value="${esc(c ? c.address : '')}"></div>
+    <div class="mt-2"><label class="field-label">ملاحظات</label><input id="cm-notes" type="text" value="${esc(c ? c.notes : '')}"></div>
+  `, `<button class="btn btn-primary" onclick="saveCustomer('${esc(custId || '')}')">حفظ</button>`);
+};
+
+window.saveCustomer = function (custId) {
+  const name = document.getElementById('cm-name').value.trim();
+  if (!name) return showToast('أدخل اسم العميل', 'error');
+  const data = {
+    name,
+    phone: document.getElementById('cm-phone').value.trim(),
+    type: document.getElementById('cm-type').value,
+    balance: num(document.getElementById('cm-bal').value),
+    address: document.getElementById('cm-addr').value.trim(),
+    notes: document.getElementById('cm-notes').value.trim()
+  };
+  if (custId) Object.assign(APP.db.customers.find(x => x.id === custId), data);
+  else APP.db.customers.push({ id: uid('CUST'), ...data });
+  saveDb();
+  closeModal();
+  refreshCurrentView();
+};
+
+window.collectCustomerDebtModal = function (custId) {
+  const c = APP.db.customers.find(x => x.id === custId);
+  if (!c) return;
+  openModal(`تحصيل من العميل: ${c.name}`, `
+    <div class="grid grid-2 gap-3">
+      <div><label class="field-label">المبلغ (المستحق ${fmtMoney(c.balance)})</label><input id="ccd-amt" type="number" value="${c.balance}"></div>
+      <div><label class="field-label">الخزينة المستلمة</label><select id="ccd-acc">${(APP.db.accounts || []).map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}</select></div>
+    </div>
+  `, `<button class="btn btn-success" onclick="saveCustomerDebtCollect('${esc(custId)}')">تأكيد التحصيل</button>`);
+};
+
+window.saveCustomerDebtCollect = function (custId) {
+  const c = APP.db.customers.find(x => x.id === custId);
+  if (!c) return;
+  const amt = Math.min(num(c.balance), Math.max(0, num(document.getElementById('ccd-amt').value)));
+  if (amt <= 0) return showToast('أدخل مبلغاً صحيحاً', 'error');
+  c.balance = Math.max(0, num(c.balance) - amt);
+  recordTreasuryTx('in', document.getElementById('ccd-acc').value, amt, 'تحصيل عملاء', c.id, `سداد من ${c.name}`);
+  saveDb();
+  closeModal();
+  refreshCurrentView();
+  showToast('تم التحصيل بنجاح', 'success');
+};
+
+window.printCustomerStatement = function (custId) {
+  const db = APP.db;
+  const c = db.customers.find(x => x.id === custId);
+  if (!c) return;
+  const invs = (db.invoices || []).filter(i => i.customerId === c.id);
+  const prjs = (db.projects || []).filter(p => p.customerId === c.id);
+  printHtmlDocument(`
+    <h2 style="margin-bottom:4px;">كشف حساب عميل: ${esc(c.name)}</h2>
+    <div>الهاتف: ${esc(c.phone)} | العنوان: ${esc(c.address)} | الرصيد الحالي: <strong>${fmtMoney(c.balance)}</strong></div>
+    <h4 style="margin-top:14px;">الفواتير</h4>
+    <table class="print-table">
+      <thead><tr><th>رقم الفاتورة</th><th>التاريخ</th><th>الإجمالي</th><th>المدفوع</th><th>المتبقي</th></tr></thead>
+      <tbody>${invs.map(i => `<tr><td>${esc(i.number)}</td><td>${fmtDate(i.date)}</td><td>${fmtMoney(i.total)}</td><td>${fmtMoney(i.paid)}</td><td>${fmtMoney(i.remaining)}</td></tr>`).join('') || '<tr><td colspan="5">لا توجد فواتير</td></tr>'}</tbody>
+    </table>
+    <h4 style="margin-top:14px;">المشاريع والتركيبات</h4>
+    <table class="print-table">
+      <thead><tr><th>الكود</th><th>المشروع</th><th>قيمة العقد</th><th>المدفوع</th><th>المتبقي</th></tr></thead>
+      <tbody>${prjs.map(p => `<tr><td>${esc(p.code)}</td><td>${esc(p.title)}</td><td>${fmtMoney(p.contractTotal)}</td><td>${fmtMoney(p.paidAmount)}</td><td>${fmtMoney(num(p.contractTotal) - num(p.paidAmount))}</td></tr>`).join('') || '<tr><td colspan="5">لا توجد مشاريع</td></tr>'}</tbody>
+    </table>
+  `);
+};
+
+window.openTechModal = function (techId = null) {
+  const t = techId ? APP.db.technicians.find(x => x.id === techId) : null;
+  openModal(t ? 'تعديل بيانات فني/مهندس' : 'إضافة فني / مهندس جديد', `
+    <div class="grid grid-2 gap-3">
+      <div><label class="field-label">الاسم</label><input id="tm-name" type="text" value="${esc(t ? t.name : '')}"></div>
+      <div><label class="field-label">التخصص</label><input id="tm-spec" type="text" value="${esc(t ? t.specialty : 'كاميرات وتيار خفيف')}"></div>
+      <div><label class="field-label">الهاتف</label><input id="tm-phone" type="text" value="${esc(t ? t.phone : '')}"></div>
+      <div><label class="field-label">الراتب الأساسي</label><input id="tm-sal" type="number" value="${t ? num(t.baseSalary) : 5000}"></div>
+      <div><label class="field-label">نسبة العمولة من التركيبات %</label><input id="tm-comm" type="number" value="${t ? num(t.commissionPct) : 10}"></div>
+      <div><label class="field-label">رصيد العهدة</label><input id="tm-cust" type="number" value="${t ? num(t.custodyBalance) : 0}"></div>
+    </div>
+  `, `<button class="btn btn-primary" onclick="saveTech('${esc(techId || '')}')">حفظ</button>`);
+};
+
+window.saveTech = function (techId) {
+  const name = document.getElementById('tm-name').value.trim();
+  if (!name) return showToast('أدخل الاسم', 'error');
+  const data = {
+    name,
+    specialty: document.getElementById('tm-spec').value.trim(),
+    phone: document.getElementById('tm-phone').value.trim(),
+    baseSalary: num(document.getElementById('tm-sal').value),
+    commissionPct: num(document.getElementById('tm-comm').value),
+    custodyBalance: num(document.getElementById('tm-cust').value)
+  };
+  if (techId) Object.assign(APP.db.technicians.find(x => x.id === techId), data);
+  else APP.db.technicians.push({ id: uid('TECH'), ...data });
+  saveDb();
+  closeModal();
+  refreshCurrentView();
+};
+
+// ============================================================================
+// 11. الخزينة والمصروفات والتقارير المالية (Finance & P&L)
+// ============================================================================
+APP.views.finance = function (el) {
+  const db = APP.db;
+  const tab = APP._finTab || 'treasury';
+  const totalAccounts = (db.accounts || []).reduce((s, a) => s + num(a.balance), 0);
+
+  const salesRev = (db.invoices || []).filter(i => !i.returned).reduce((s, i) => s + num(i.total), 0);
+  const salesCost = (db.invoices || []).filter(i => !i.returned).reduce((s, i) => s + num(i.totalCost), 0);
+  const prjRev = (db.projects || []).reduce((s, p) => s + num(p.contractTotal), 0);
+  const prjCost = (db.projects || []).reduce((s, p) => s + (p.materials || []).reduce((m, x) => m + num(x.qty) * num(x.cost), 0), 0);
+  const mntRev = (db.maintenanceTickets || []).reduce((s, t) => s + num(t.totalCost), 0);
+  const amcRev = (db.amcContracts || []).reduce((s, a) => s + num(a.annualFee), 0);
+  const totalExp = (db.expenses || []).reduce((s, e) => s + num(e.amount), 0);
+  const netProfit = (salesRev - salesCost) + (prjRev - prjCost) + mntRev + amcRev - totalExp;
+
+  el.innerHTML = `
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+      <div class="tabs-bar">
+        <button class="tab-btn ${tab === 'treasury' ? 'active' : ''}" onclick="APP._finTab='treasury'; refreshCurrentView()">${icon('finance', 15)} الخزينة وحركة الأموال</button>
+        <button class="tab-btn ${tab === 'expenses' ? 'active' : ''}" onclick="APP._finTab='expenses'; refreshCurrentView()">${icon('dollar', 15)} المصروفات التشغيلية</button>
+        <button class="tab-btn ${tab === 'pnl' ? 'active' : ''}" onclick="APP._finTab='pnl'; refreshCurrentView()">${icon('chart', 15)} تقرير الأرباح والخسائر</button>
+      </div>
+      <div class="flex gap-2">
+        <button class="btn btn-primary" onclick="openExpenseModal()">${icon('plus', 15)} تسجيل مصروف</button>
+        <button class="btn btn-ghost" onclick="openTreasuryTransferModal()">${icon('arrowRightLeft', 15)} إيداع / سحب / تحويل</button>
+      </div>
+    </div>
+
+    ${tab === 'treasury' ? `
+      <div class="grid grid-4 mb-3">
+        ${(db.accounts || []).map(a => `
+          <div class="card kpi-card">
+            <div><div class="text-xs text-sub">${esc(a.name)}</div><div class="text-xl font-black text-accent mt-1">${fmtMoney(a.balance)}</div></div>
+            <div class="kpi-icon" style="background:rgba(56,189,248,0.14);color:#38BDF8;">${icon(a.type === 'wallet' ? 'smartphone' : 'finance', 20)}</div>
+          </div>
+        `).join('')}
+        <div class="card kpi-card">
+          <div><div class="text-xs text-sub">إجمالي السيولة المتاحة</div><div class="text-xl font-black text-green mt-1">${fmtMoney(totalAccounts)}</div></div>
+          <div class="kpi-icon" style="background:rgba(16,185,129,0.14);color:#10B981;">${icon('dollar', 20)}</div>
+        </div>
+      </div>
+      <div class="card card-pad">
+        <h3 class="font-black text-base mb-3">سجل حركات الخزينة والبنك</h3>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>التاريخ</th><th>النوع</th><th>الحساب</th><th>البند</th><th>المرجع</th><th>المبلغ</th><th>ملاحظات</th></tr></thead>
+            <tbody>
+              ${(db.treasuryTx || []).slice(0, 40).map(tx => {
+                const acc = (db.accounts || []).find(a => a.id === tx.accountId);
+                return `
+                  <tr>
+                    <td class="text-xs">${fmtDate(tx.date)}</td>
+                    <td><span class="badge ${tx.type === 'in' ? 'badge-green' : 'badge-red'}">${tx.type === 'in' ? 'وارد +' : 'منصرف -'}</span></td>
+                    <td class="text-xs">${esc(acc ? acc.name : tx.accountId)}</td>
+                    <td>${esc(tx.category)}</td>
+                    <td class="text-xs font-bold">${esc(tx.ref)}</td>
+                    <td class="font-black ${tx.type === 'in' ? 'text-green' : 'text-red'}">${fmtMoney(tx.amount)}</td>
+                    <td class="text-xs text-sub">${esc(tx.note)}</td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    ` : tab === 'expenses' ? `
+      <div class="card card-pad">
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>التاريخ</th><th>البند</th><th>البيان</th><th>الحساب</th><th>المبلغ</th></tr></thead>
+            <tbody>
+              ${(db.expenses || []).map(e => {
+                const acc = (db.accounts || []).find(a => a.id === e.accountId);
+                return `<tr><td>${esc(e.date)}</td><td><span class="badge badge-slate">${esc(e.category)}</span></td><td class="font-bold">${esc(e.title)}</td><td class="text-xs">${esc(acc ? acc.name : '')}</td><td class="text-red font-black">${fmtMoney(e.amount)}</td></tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    ` : `
+      <div class="card card-pad">
+        <div class="flex justify-between items-center mb-3">
+          <h3 class="font-black text-base">ملخص الأرباح والخسائر الشامل</h3>
+          <button class="btn btn-primary btn-sm" onclick="printPnlReport()">${icon('printer', 14)} طباعة التقرير المالي</button>
+        </div>
+        <div id="pnl-report-box" class="grid grid-2 gap-4">
+          <div class="elevated p-4 flex flex-col gap-2">
+            <div class="font-black text-sm text-accent mb-1">الإيرادات ومجمل الربح</div>
+            <div class="flex justify-between"><span>مبيعات الفواتير:</span><strong>${fmtMoney(salesRev)}</strong></div>
+            <div class="flex justify-between text-sub"><span>(-) تكلفة البضاعة المباعة:</span><span>${fmtMoney(salesCost)}</span></div>
+            <div class="flex justify-between"><span>عقود مشاريع التركيبات:</span><strong>${fmtMoney(prjRev)}</strong></div>
+            <div class="flex justify-between text-sub"><span>(-) تكلفة خامات المشاريع:</span><span>${fmtMoney(prjCost)}</span></div>
+            <div class="flex justify-between"><span>إيرادات الصيانة وعقود AMC:</span><strong>${fmtMoney(mntRev + amcRev)}</strong></div>
+          </div>
+          <div class="elevated p-4 flex flex-col justify-between">
+            <div>
+              <div class="font-black text-sm text-red mb-2">المصروفات والنتيجة النهائية</div>
+              <div class="flex justify-between"><span>إجمالي المصروفات التشغيلية والمواقع:</span><strong class="text-red">${fmtMoney(totalExp)}</strong></div>
+            </div>
+            <div class="pt-3 mt-3" style="border-top:1px solid var(--border-soft);">
+              <div class="text-xs text-sub">صافي الربح التقديري</div>
+              <div class="text-2xl font-black ${netProfit >= 0 ? 'text-green' : 'text-red'}">${fmtMoney(netProfit)}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `}
+  `;
+};
+
+window.openExpenseModal = function () {
+  openModal('تسجيل مصروف تشغيلي', `
+    <div class="grid grid-2 gap-3">
+      <div><label class="field-label">التصنيف</label><select id="ex-cat"><option>إيجار ومرافق</option><option>رواتب وحوافز</option><option>انتقالات مواقع</option><option>أدوات ومستلزمات تركيب</option><option>دعاية وإعلان</option><option>مصروفات أخرى</option></select></div>
+      <div><label class="field-label">المبلغ</label><input id="ex-amt" type="number" min="1" value="0"></div>
+      <div><label class="field-label">الصرف من</label><select id="ex-acc">${(APP.db.accounts || []).map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}</select></div>
+      <div><label class="field-label">التاريخ</label><input id="ex-date" type="date" value="${todayYmd()}"></div>
+    </div>
+    <div class="mt-2"><label class="field-label">الوصف / البيان</label><input id="ex-title" type="text"></div>
+  `, `<button class="btn btn-primary" onclick="saveExpense()">تسجيل المصروف</button>`);
+};
+
+window.saveExpense = function () {
+  const amt = num(document.getElementById('ex-amt').value);
+  const title = document.getElementById('ex-title').value.trim();
+  if (amt <= 0 || !title) return showToast('أدخل المبلغ والبيان', 'error');
+  const accId = document.getElementById('ex-acc').value;
+  const cat = document.getElementById('ex-cat').value;
+  const id = uid('EXP');
+  APP.db.expenses.unshift({ id, date: document.getElementById('ex-date').value, category: cat, title, amount: amt, accountId: accId, notes: '' });
+  recordTreasuryTx('out', accId, amt, cat, id, title);
+  saveDb();
+  closeModal();
+  refreshCurrentView();
+  showToast('تم تسجيل المصروف', 'success');
+};
+
+window.openTreasuryTransferModal = function () {
+  const accOpts = (APP.db.accounts || []).map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
+  openModal('إيداع / سحب / تحويل خزينة', `
+    <div class="grid grid-2 gap-3">
+      <div><label class="field-label">العملية</label><select id="tr-op"><option value="in">إيداع رصيد (تغذية خزينة)</option><option value="out">سحب شخصي / مسحوبات</option><option value="move">تحويل بين حسابين</option></select></div>
+      <div><label class="field-label">المبلغ</label><input id="tr-amt" type="number" min="1" value="0"></div>
+      <div><label class="field-label">من / إلى الحساب الأساسي</label><select id="tr-a1">${accOpts}</select></div>
+      <div><label class="field-label">الحساب المستلم (في حالة التحويل)</label><select id="tr-a2">${accOpts}</select></div>
+    </div>
+    <div class="mt-2"><label class="field-label">ملاحظة</label><input id="tr-note" type="text"></div>
+  `, `<button class="btn btn-primary" onclick="saveTreasuryOp()">تنفيذ العملية</button>`);
+};
+
+window.saveTreasuryOp = function () {
+  const op = document.getElementById('tr-op').value;
+  const amt = num(document.getElementById('tr-amt').value);
+  const a1 = document.getElementById('tr-a1').value;
+  const a2 = document.getElementById('tr-a2').value;
+  const note = document.getElementById('tr-note').value.trim() || 'حركة خزينة يدوية';
+  if (amt <= 0) return;
+  if (op === 'move') {
+    if (a1 === a2) return showToast('اختر حسابين مختلفين للتحويل', 'error');
+    recordTreasuryTx('out', a1, amt, 'تحويل داخلي', 'TRF', note);
+    recordTreasuryTx('in', a2, amt, 'تحويل داخلي', 'TRF', note);
+  } else {
+    recordTreasuryTx(op, a1, amt, op === 'in' ? 'إيداع خزينة' : 'مسحوبات', 'MAN', note);
+  }
+  saveDb();
+  closeModal();
+  refreshCurrentView();
+  showToast('تم تنفيذ الحركة المالية', 'success');
+};
+
+window.printPnlReport = function () {
+  const box = document.getElementById('pnl-report-box');
+  if (!box) return;
+  printHtmlDocument(`<h2>تقرير الأرباح والخسائر — ${esc(APP.db.settings.companyName)}</h2><div>تاريخ التقرير: ${todayYmd()}</div><hr>` + box.innerHTML);
+};
+
+// ============================================================================
+// 12. الإعدادات والنسخ الاحتياطي (Settings & Backups)
+// ============================================================================
+APP.views.settings = function (el) {
+  const s = APP.db.settings;
+  const meta = window.SyncEngine ? SyncEngine.getMeta() : {};
+  const logs = window.SyncEngine && SyncEngine.getSyncLog ? SyncEngine.getSyncLog() : [];
+  el.innerHTML = `
+    <div class="grid grid-2">
+      <div class="flex flex-col gap-4">
+        <div class="card card-pad">
+          <h3 class="font-black text-base mb-3 flex items-center gap-2">${icon('projects', 18)} بيانات الشركة / المحل والإعدادات</h3>
+          <div class="grid grid-2 gap-3">
+            <div style="grid-column:1/-1;"><label class="field-label">اسم المحل / الشركة</label><input id="st-name" type="text" value="${esc(s.companyName)}"></div>
+            <div style="grid-column:1/-1;"><label class="field-label">الشعار اللفظي (Tagline)</label><input id="st-tag" type="text" value="${esc(s.tagline)}"></div>
+            <div><label class="field-label">أرقام الهاتف</label><input id="st-phone" type="text" value="${esc(s.phone)}"></div>
+            <div><label class="field-label">العملة</label><input id="st-cur" type="text" value="${esc(s.currency)}"></div>
+            <div style="grid-column:1/-1;"><label class="field-label">العنوان</label><input id="st-addr" type="text" value="${esc(s.address)}"></div>
+            <div><label class="field-label">السجل التجاري</label><input id="st-cr" type="text" value="${esc(s.commercialReg || '')}"></div>
+            <div><label class="field-label">البطاقة الضريبية</label><input id="st-tax" type="text" value="${esc(s.taxNumber || '')}"></div>
+          </div>
+          <div class="mt-2"><label class="field-label">شروط الفاتورة والضمان</label><textarea id="st-inv-terms" rows="3">${esc(s.invoiceTerms)}</textarea></div>
+          <div class="mt-2"><label class="field-label">شروط عروض الأسعار والمقايسات</label><textarea id="st-qt-terms" rows="3">${esc(s.quoteTerms)}</textarea></div>
+          <button class="btn btn-success mt-3" onclick="saveCompanySettings()">${icon('save', 15)} حفظ الإعدادات</button>
+        </div>
+
+        <div class="card card-pad">
+          <h3 class="font-black text-base mb-2 flex items-center gap-2">${icon('smartphone', 18)} الربط مع الموبايل والعمل بدون نت (PWA)</h3>
+          <p class="text-xs text-sub mb-3">افتح الرابط التالي من متصفح الموبايل على نفس شبكة الواي فاي، ثم اضغط <strong>تثبيت التطبيق</strong> ليحفظ الموبايل البيانات ويعمل أوفلاين ويزامن تلقائياً:</p>
+          <div class="mb-3">
+            <label class="field-label">اسم هذا الجهاز (يظهر في سجل المزامنة)</label>
+            <div class="flex gap-2">
+              <input id="sync-device-label" type="text" value="${esc(meta.deviceLabel || '')}" placeholder="مثال: كاشير المحل أو موبايل الإدارة">
+              <button class="btn btn-ghost btn-sm" onclick="saveDeviceLabelSetting()">حفظ الاسم</button>
+            </div>
+          </div>
+          <div id="mobile-lan-links" class="elevated p-2 text-xs mb-3">جاري فحص عناوين الشبكة المحلية...</div>
+          <div class="flex flex-wrap gap-2">
+            <button id="pwa-install-btn" class="btn btn-primary btn-sm" onclick="if(window.SyncEngine) SyncEngine.triggerInstallPwa()">${icon('smartphone', 14)} تثبيت التطبيق على الجهاز</button>
+            <button class="btn btn-success btn-sm" onclick="if(window.SyncEngine) SyncEngine.shareBackupFile()">${icon('mail', 14)} مشاركة نسخة عبر Gmail / واتساب</button>
+          </div>
+        </div>
+
+        <div class="card card-pad">
+          <h3 class="font-black text-base mb-2 flex items-center gap-2">${icon('user', 18)} المستخدمون وصلاحيات الدخول</h3>
+          <div class="flex flex-col gap-2">
+            ${(APP.db.users || []).map(u => `
+              <div class="elevated p-2 flex items-center justify-between">
+                <div><strong>${esc(u.name)}</strong> <span class="text-xs text-muted">(${u.role === 'admin' ? 'مدير شامل' : u.role === 'cashier' ? 'مبيعات وكاشير' : 'مهندس/فني'})</span></div>
+                <span class="text-xs text-sub">PIN: ${esc(u.pin || 'بدون')}</span>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-4">
+        <div class="card card-pad">
+          <div class="flex items-center justify-between gap-2 mb-3">
+            <h3 class="font-black text-base flex items-center gap-2">${icon('sync', 18)} حالة الحفظ والمزامنة الثلاثية</h3>
+            <button class="btn btn-primary btn-sm" onclick="runFullSyncNow()">${icon('sync', 14)} مزامنة شاملة الآن</button>
+          </div>
+          <div id="sync-status-overview" class="grid grid-2 gap-2 text-xs mb-3">
+            <div class="elevated p-2">
+              <div class="text-muted">حالة الإنترنت</div>
+              <div class="font-bold mt-1">${navigator.onLine ? '🟢 متصل بالإنترنت' : '🟡 أوفلاين (بدون نت)'}</div>
+            </div>
+            <div class="elevated p-2">
+              <div class="text-muted">سيرفر الكمبيوتر</div>
+              <div class="font-bold mt-1">${APP.serverOnline ? '🟢 متصل بالكمبيوتر' : '🟡 غير متصل (حفظ محلي)'}</div>
+            </div>
+            <div class="elevated p-2">
+              <div class="text-muted">بيانات في انتظار السيرفر</div>
+              <div class="font-bold mt-1">${meta.dirtyServer ? '🟠 نعم (ستُرفع تلقائياً)' : '🟢 لا (مزامن)'}</div>
+            </div>
+            <div class="elevated p-2">
+              <div class="text-muted">بيانات في انتظار السحابة</div>
+              <div class="font-bold mt-1">${meta.dirtyCloud ? '🟠 نعم (عند توفر النت)' : '🟢 لا (مزامن)'}</div>
+            </div>
+          </div>
+
+          <h4 class="font-bold text-sm mb-2 flex items-center gap-2">${icon('cloud', 16)} مزامنة حساب جوجل (Google Drive + الجيميل)</h4>
+          <p class="text-xs text-muted mb-2">تربط الكمبيوتر والموبايل بنفس قاعدة البيانات عبر حساب جوجل الخاص بك، وتزامن تلقائياً بمجرد توفر الإنترنت.</p>
+          <div class="flex flex-col gap-2 mb-3">
+            <div>
+              <label class="field-label">رابط سحابة جوجل (Apps Script Web App URL)</label>
+              <input id="sync-cloud-url" type="url" dir="ltr" placeholder="https://script.google.com/macros/s/.../exec" value="${esc(meta.cloudUrl || '')}">
+            </div>
+            <div class="grid grid-2 gap-2">
+              <div>
+                <label class="field-label">كلمة سر المزامنة (اختياري)</label>
+                <input id="sync-cloud-key" type="password" dir="ltr" placeholder="مثال: secutech2026" value="${esc(meta.cloudKey || '')}">
+              </div>
+              <div class="flex items-end pb-1">
+                <label class="flex items-center gap-2 text-xs font-bold" style="cursor:pointer;">
+                  <input id="sync-cloud-auto" type="checkbox" ${meta.autoCloudSync !== false ? 'checked' : ''}>
+                  <span>مزامنة تلقائية عند توفر النت</span>
+                </label>
+              </div>
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-2 mb-2">
+            <button class="btn btn-success btn-sm" onclick="saveCloudSyncSettings()">${icon('save', 14)} حفظ إعدادات جوجل</button>
+            <button class="btn btn-ghost btn-sm" onclick="testCloudSyncConnection()">${icon('check', 14)} اختبار الاتصال</button>
+            <button class="btn btn-primary btn-sm" onclick="triggerCloudSyncMode('sync')">${icon('sync', 14)} مزامنة الآن</button>
+            <button class="btn btn-ghost btn-sm" onclick="triggerCloudSyncMode('push')">رفع لجوجل</button>
+            <button class="btn btn-ghost btn-sm" onclick="triggerCloudSyncMode('pull')">سحب من جوجل</button>
+            <button class="btn btn-ghost btn-sm" onclick="openAppsScriptSetupModal()">كود وخطوات الربط</button>
+          </div>
+          <div id="cloud-sync-status-line" class="text-xs text-sub"></div>
+        </div>
+
+        <div class="card card-pad">
+          <h3 class="font-black text-base mb-2 flex items-center gap-2">${icon('mail', 18)} إرسال نسخة احتياطية إلى بريد Gmail مباشرة</h3>
+          <p class="text-xs text-muted mb-2">يرسل السيرفر نسخة احتياطية كاملة (ملف JSON) إلى صندوق بريد الجيميل الخاص بك يدوياً أو تلقائياً عند توفر الإنترنت.</p>
+          <div class="grid grid-2 gap-2 mb-2">
+            <div>
+              <label class="field-label">حساب Gmail المُرسِل</label>
+              <input id="gmail-user" type="email" dir="ltr" placeholder="yourname@gmail.com">
+            </div>
+            <div>
+              <label class="field-label">كلمة مرور التطبيقات (App Password)</label>
+              <input id="gmail-pass" type="password" dir="ltr" placeholder="16 حرف بدون مسافات">
+            </div>
+            <div>
+              <label class="field-label">إرسال النسخة إلى (اختياري)</label>
+              <input id="gmail-to" type="email" dir="ltr" placeholder="نفس الإيميل افتراضياً">
+            </div>
+            <div>
+              <label class="field-label">إرسال تلقائي كل (ساعة)</label>
+              <div class="flex items-center gap-2">
+                <input id="gmail-auto" type="checkbox">
+                <input id="gmail-hours" type="number" min="1" max="720" value="24" style="max-width:90px;">
+              </div>
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-2 mb-2">
+            <button class="btn btn-success btn-sm" onclick="saveGmailBackupSettings()">${icon('save', 14)} حفظ إعدادات الجيميل</button>
+            <button class="btn btn-ghost btn-sm" onclick="testGmailSmtpConnection()">${icon('check', 14)} اختبار اتصال Gmail</button>
+            <button class="btn btn-primary btn-sm" onclick="sendGmailBackupNow()">${icon('mail', 14)} إرسال نسخة للجيميل الآن</button>
+          </div>
+          <div id="gmail-sync-status-line" class="text-xs text-sub"></div>
+        </div>
+
+        <div class="card card-pad">
+          <h3 class="font-black text-base mb-2 flex items-center gap-2">${icon('chart', 18)} سجل نشاط المزامنة (آخر 10 عمليات)</h3>
+          <div class="table-wrap" style="max-height:190px;overflow-y:auto;">
+            <table class="data-table">
+              <thead><tr><th>الوقت</th><th>الجهاز</th><th>الوجهة</th><th>العملية</th><th>التفاصيل</th></tr></thead>
+              <tbody>
+                ${logs.slice(0, 10).map(l => `
+                  <tr>
+                    <td class="text-xs">${esc((l.at || '').slice(11, 19))}</td>
+                    <td class="text-xs">${esc(l.device)}</td>
+                    <td class="text-xs font-bold">${esc(l.target)}</td>
+                    <td><span class="badge ${l.status === 'error' ? 'badge-red' : 'badge-green'}">${esc(l.action)}</span></td>
+                    <td class="text-xs text-sub">${esc(l.detail)}</td>
+                  </tr>
+                `).join('') || '<tr><td colspan="5" class="text-muted text-center p-3">لا توجد عمليات مزامنة مسجلة بعد</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card card-pad">
+          <h3 class="font-black text-base mb-3 flex items-center gap-2">${icon('save', 18)} النسخ الاحتياطي على الكمبيوتر والاسترجاع</h3>
+          <div class="flex flex-wrap gap-2 mb-3">
+            <button class="btn btn-primary btn-sm" onclick="createServerBackupNow()">نسخة احتياطية على الكمبيوتر</button>
+            <button class="btn btn-ghost btn-sm" onclick="if(window.SyncEngine) SyncEngine.linkLocalBackupFile()">ربط ملف حفظ تلقائي</button>
+            <button class="btn btn-success btn-sm" onclick="exportDbJson()">تصدير ملف JSON</button>
+            <label class="btn btn-ghost btn-sm" style="cursor:pointer;">استيراد ملف JSON<input type="file" accept=".json" style="display:none;" onchange="importDbJson(event)"></label>
+            <button class="btn btn-danger btn-sm" onclick="resetDemoDatabase()">تصفير لبيانات البداية</button>
+          </div>
+          <div id="server-backups-list" class="text-xs text-sub">جاري تحميل قائمة النسخ الاحتياطية...</div>
+        </div>
+      </div>
+    </div>
+  `;
+  loadServerBackupsList();
+  loadSyncSettingsPanel();
+};
+
+window.saveDeviceLabelSetting = function () {
+  const label = (document.getElementById('sync-device-label')?.value || '').trim();
+  if (!label) return showToast('أدخل اسماً للجهاز', 'error');
+  if (window.SyncEngine) {
+    SyncEngine.saveMeta({ deviceLabel: label });
+    SyncEngine.updateSyncBadges();
+  }
+  showToast(`تم تسمية الجهاز: ${label}`, 'success');
+};
+
+window.testCloudSyncConnection = async function () {
+  if (!window.SyncEngine) return;
+  const url = (document.getElementById('sync-cloud-url')?.value || '').trim();
+  const key = (document.getElementById('sync-cloud-key')?.value || '').trim();
+  showToast('جاري اختبار الاتصال بسحابة جوجل...', 'info');
+  try {
+    const res = await SyncEngine.testCloudConnection(url, key);
+    showToast(`الاتصال بسحابة جوجل ناجح (${res.latencyMs}ms)`, 'success');
+    refreshCurrentView();
+  } catch (err) {
+    showToast(err.message || 'فشل الاتصال بسحابة جوجل', 'error');
+  }
+};
+
+window.testGmailSmtpConnection = async function () {
+  const gmailUser = (document.getElementById('gmail-user')?.value || '').trim();
+  const gmailAppPassword = (document.getElementById('gmail-pass')?.value || '').trim();
+  showToast('جاري اختبار اتصال Gmail SMTP...', 'info');
+  try {
+    const res = await fetch('/api/gmail/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gmailUser, gmailAppPassword })
+    });
+    const json = await res.json();
+    if (res.ok && json.success) showToast(json.message, 'success');
+    else showToast(json.error || 'فشل الاتصال بـ Gmail', 'error');
+  } catch (_) {
+    showToast('تعذر الاتصال بسيرفر الكمبيوتر', 'error');
+  }
+};
+
+window.saveCompanySettings = function () {
+  const s = APP.db.settings;
+  s.companyName = document.getElementById('st-name').value.trim();
+  s.tagline = document.getElementById('st-tag').value.trim();
+  s.phone = document.getElementById('st-phone').value.trim();
+  s.currency = document.getElementById('st-cur').value.trim() || 'ج.م';
+  s.address = document.getElementById('st-addr').value.trim();
+  s.commercialReg = document.getElementById('st-cr').value.trim();
+  s.taxNumber = document.getElementById('st-tax').value.trim();
+  s.invoiceTerms = document.getElementById('st-inv-terms').value;
+  s.quoteTerms = document.getElementById('st-qt-terms').value;
+  saveDb(true);
+  updateHeaderMeta();
+  showToast('تم حفظ إعدادات الشركة', 'success');
+};
+
+window.loadServerBackupsList = async function () {
+  const el = document.getElementById('server-backups-list');
+  if (!el) return;
+  try {
+    const res = await fetch('/api/backups');
+    if (!res.ok) throw new Error();
+    const data = await res.json();
+    const list = data.backups || [];
+    el.innerHTML = list.length
+      ? list.slice(0, 8).map(b => `
+          <div class="flex items-center justify-between py-1" style="border-bottom:1px solid var(--border-soft);">
+            <span>${esc(b.name)} (${Math.round(b.size / 1024)} KB)</span>
+            <button class="btn btn-ghost btn-sm" onclick="restoreServerBackup(${jsArg(b.name)})">استرجاع</button>
+          </div>
+        `).join('')
+      : 'لا توجد نسخ احتياطية محفوظة على السيرفر بعد.';
+  } catch (_) {
+    el.textContent = 'السيرفر المحلي غير متصل حالياً — يمكنك استخدام التصدير والاستيراد عبر ملف JSON.';
+  }
+};
+
+window.createServerBackupNow = async function () {
+  try {
+    await fetch('/api/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data: APP.db }) });
+    const res = await fetch('/api/backup', { method: 'POST' });
+    const json = await res.json();
+    if (json.success) {
+      showToast(`تم إنشاء النسخة: ${json.fileName}`, 'success');
+      loadServerBackupsList();
+    } else showToast(json.error || 'تعذر إنشاء النسخة', 'error');
+  } catch (_) {
+    showToast('تعذر الاتصال بالسيرفر', 'error');
+  }
+};
+
+window.restoreServerBackup = function (fileName) {
+  openConfirmModal(
+    'استرجاع نسخة احتياطية',
+    `هل تريد استرجاع النسخة الاحتياطية (${fileName})؟ سيتم استبدال البيانات الحالية.`,
+    async () => {
+      try {
+        const res = await fetch('/api/restore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fileName }) });
+        const json = await res.json();
+        if (json.success && json.data) {
+          APP.db = json.data;
+          if (window.SyncEngine) await SyncEngine.saveLocalDb(APP.db, false);
+          else localStorage.setItem('secutech_erp_db_v1', JSON.stringify(APP.db));
+          refreshCurrentView();
+          showToast('تم استرجاع قاعدة البيانات بنجاح', 'success');
+        }
+      } catch (_) {
+        showToast('فشل استرجاع النسخة', 'error');
+      }
+    }
+  );
+};
+
+window.copyTextValue = async function (text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast('تم النسخ بنجاح', 'success');
+  } catch (_) {
+    openInputModal('نسخ النص', 'انسخ النص التالي:', text, () => {}, 'text');
+  }
+};
+
+window.loadSyncSettingsPanel = async function () {
+  const lanBox = document.getElementById('mobile-lan-links');
+  const cloudStatusEl = document.getElementById('cloud-sync-status-line');
+  const gmailStatusEl = document.getElementById('gmail-sync-status-line');
+
+  const meta = window.SyncEngine ? SyncEngine.getMeta() : {};
+  if (cloudStatusEl) {
+    const lastSync = meta.lastCloudSyncAt ? meta.lastCloudSyncAt.slice(0, 19).replace('T', ' ') : 'لم تتم بعد';
+    cloudStatusEl.textContent = `آخر مزامنة سحابية: ${lastSync}${meta.lastCloudStatus ? ' — ' + meta.lastCloudStatus : ''}`;
+  }
+
+  try {
+    const healthRes = await fetch('/api/health', { cache: 'no-store' });
+    if (healthRes.ok) {
+      const h = await healthRes.json();
+      if (lanBox) {
+        const ips = Array.isArray(h.lanIps) ? h.lanIps : [];
+        if (ips.length) {
+          lanBox.innerHTML = ips.map(ip => {
+            const url = `http://${ip}:${h.port}`;
+            return `
+              <div class="flex items-center justify-between gap-2 py-1">
+                <a href="${esc(url)}" target="_blank" dir="ltr" class="font-bold" style="color:var(--accent);text-decoration:none;">${esc(url)}</a>
+                <button class="btn btn-ghost btn-sm" onclick="copyTextValue(${jsArg(url)})">نسخ للموبايل</button>
+              </div>
+            `;
+          }).join('');
+        } else {
+          lanBox.textContent = `السيرفر يعمل محلياً على: http://localhost:${h.port} (وصّل الكمبيوتر بالواي فاي ليظهر رابط الموبايل)`;
+        }
+      }
+    } else if (lanBox) {
+      lanBox.textContent = 'تعمل حالياً من نسخة الموبايل/المتصفح الأوفلاين.';
+    }
+  } catch (_) {
+    if (lanBox) lanBox.textContent = 'تعمل حالياً بدون اتصال بسيرفر الكمبيوتر — البيانات تُحفظ محلياً وتُزامن عند الاتصال.';
+  }
+
+  try {
+    const cfgRes = await fetch('/api/sync-config', { cache: 'no-store' });
+    if (cfgRes.ok) {
+      const json = await cfgRes.json();
+      const cfg = json.config || {};
+      const urlEl = document.getElementById('sync-cloud-url');
+      const keyEl = document.getElementById('sync-cloud-key');
+      const autoEl = document.getElementById('sync-cloud-auto');
+      if (urlEl && cfg.cloudUrl) urlEl.value = cfg.cloudUrl;
+      if (keyEl && cfg.hasCloudKey) keyEl.placeholder = '•••••••• (محفوظة ومشفرة)';
+      if (autoEl) autoEl.checked = cfg.autoCloudSync !== false;
+
+      const gmUser = document.getElementById('gmail-user');
+      const gmPass = document.getElementById('gmail-pass');
+      const gmTo = document.getElementById('gmail-to');
+      const gmAuto = document.getElementById('gmail-auto');
+      const gmHours = document.getElementById('gmail-hours');
+      if (gmUser) gmUser.value = cfg.gmailUser || '';
+      if (gmPass && cfg.hasGmailAppPassword) gmPass.placeholder = '•••••••••••••• (محفوظة ومشفرة)';
+      if (gmTo) gmTo.value = cfg.gmailRecipient || '';
+      if (gmAuto) gmAuto.checked = Boolean(cfg.autoGmailBackup);
+      if (gmHours) gmHours.value = cfg.gmailIntervalHours || 24;
+
+      if (cloudStatusEl) {
+        const t = cfg.lastCloudSyncAt ? cfg.lastCloudSyncAt.slice(0, 19).replace('T', ' ') : 'لم تتم بعد';
+        cloudStatusEl.textContent = `آخر مزامنة سحابية: ${t}${cfg.lastCloudStatus ? ' — ' + cfg.lastCloudStatus : ''}`;
+      }
+      if (gmailStatusEl) {
+        const gt = cfg.lastGmailSentAt ? cfg.lastGmailSentAt.slice(0, 19).replace('T', ' ') : 'لم يُرسل بعد';
+        gmailStatusEl.textContent = `آخر نسخة على الجيميل: ${gt}${cfg.lastGmailStatus ? ' — ' + cfg.lastGmailStatus : ''}`;
+      }
+    }
+  } catch (_) {
+    if (gmailStatusEl) gmailStatusEl.textContent = 'إرسال Gmail SMTP يعمل عند الاتصال بسيرفر الكمبيوتر — من الموبايل استخدم زر "مشاركة نسخة عبر Gmail".';
+  }
+};
+
+window.saveCloudSyncSettings = async function () {
+  const cloudUrl = (document.getElementById('sync-cloud-url')?.value || '').trim();
+  const cloudKey = (document.getElementById('sync-cloud-key')?.value || '').trim();
+  const autoCloudSync = Boolean(document.getElementById('sync-cloud-auto')?.checked);
+
+  if (window.SyncEngine) {
+    const metaPatch = { cloudUrl, autoCloudSync };
+    if (cloudKey) metaPatch.cloudKey = cloudKey;
+    SyncEngine.saveMeta(metaPatch);
+  }
+  try {
+    const payload = { cloudUrl, autoCloudSync };
+    if (cloudKey) payload.cloudKey = cloudKey;
+    const res = await fetch('/api/sync-config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (res.ok) showToast('تم حفظ إعدادات سحابة جوجل على الكمبيوتر والجهاز', 'success');
+    else showToast('تم الحفظ محلياً (السيرفر غير متصل)', 'warning');
+  } catch (_) {
+    showToast('تم الحفظ على هذا الجهاز — سيتم مزامنته مع الكمبيوتر لاحقاً', 'info');
+  }
+  loadSyncSettingsPanel();
+  if (window.SyncEngine) SyncEngine.updateSyncBadges();
+};
+
+window.triggerCloudSyncMode = async function (mode) {
+  if (!window.SyncEngine) return;
+  await saveCloudSyncSettings();
+  await SyncEngine.syncWithCloud(mode, { silent: false });
+  refreshCurrentView();
+};
+
+window.runFullSyncNow = async function () {
+  if (!window.SyncEngine) return;
+  const res = await SyncEngine.syncAll({ silent: false });
+  if (res && res.ok) {
+    showToast('اكتملت المزامنة الشاملة', 'success');
+  }
+  refreshCurrentView();
+};
+
+window.saveGmailBackupSettings = async function () {
+  const gmailUser = (document.getElementById('gmail-user')?.value || '').trim();
+  const gmailAppPassword = (document.getElementById('gmail-pass')?.value || '').trim();
+  const gmailRecipient = (document.getElementById('gmail-to')?.value || '').trim();
+  const autoGmailBackup = Boolean(document.getElementById('gmail-auto')?.checked);
+  const gmailIntervalHours = Math.max(1, num(document.getElementById('gmail-hours')?.value || 24));
+
+  try {
+    const res = await fetch('/api/sync-config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gmailUser, gmailAppPassword, gmailRecipient, autoGmailBackup, gmailIntervalHours })
+    });
+    if (res.ok) {
+      showToast('تم حفظ وتشفير إعدادات بريد Gmail بنجاح', 'success');
+      loadSyncSettingsPanel();
+    } else {
+      showToast('تعذر حفظ الإعدادات على السيرفر', 'error');
+    }
+  } catch (_) {
+    showToast('يجب الاتصال بسيرفر الكمبيوتر لحفظ إعدادات Gmail SMTP', 'error');
+  }
+};
+
+window.sendGmailBackupNow = async function () {
+  const gmailUser = (document.getElementById('gmail-user')?.value || '').trim();
+  const gmailAppPassword = (document.getElementById('gmail-pass')?.value || '').trim();
+  if (gmailUser || gmailAppPassword) {
+    await saveGmailBackupSettings();
+  }
+  showToast('جاري إرسال النسخة الاحتياطية إلى Gmail...', 'info');
+  try {
+    if (APP.db) {
+      await fetch('/api/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data: APP.db }) });
+    }
+    const res = await fetch('/api/gmail/send-backup', { method: 'POST' });
+    const json = await res.json();
+    if (res.ok && json.success) {
+      showToast(`تم إرسال النسخة الاحتياطية إلى ${json.to} بنجاح`, 'success');
+      loadSyncSettingsPanel();
+    } else {
+      showToast(json.error || 'تعذر الإرسال إلى Gmail', 'error');
+    }
+  } catch (_) {
+    showToast('تعذر الاتصال بسيرفر الكمبيوتر لإرسال البريد', 'error');
+  }
+};
+
+window.openAppsScriptSetupModal = function () {
+  const code = window.SyncEngine ? SyncEngine.getAppsScriptCode() : '';
+  openModal('ربط البرنامج بحساب جوجل (Drive + Gmail) مجاناً في دقيقتين', `
+    <div class="text-xs flex flex-col gap-2 mb-3">
+      <div class="elevated p-2"><strong>1.</strong> افتح <a href="https://script.google.com" target="_blank" style="color:var(--accent);">https://script.google.com</a> وسجل الدخول بحساب الـ Gmail الخاص بك ثم اضغط <strong>New Project</strong>.</div>
+      <div class="elevated p-2"><strong>2.</strong> امسح الكود الموجود والصق الكود التالي، وغيّر كلمة السر <code>SYNC_KEY</code> إن أردت:</div>
+      <textarea id="apps-script-code-box" rows="10" dir="ltr" readonly style="font-family:monospace;font-size:11px;">${esc(code)}</textarea>
+      <div><button class="btn btn-primary btn-sm" onclick="copyTextValue(document.getElementById('apps-script-code-box').value)">نسخ الكود</button></div>
+      <div class="elevated p-2"><strong>3.</strong> من الأعلى اضغط <strong>Deploy → New deployment</strong> ثم اختر النوع <strong>Web app</strong>:
+        <br>• Execute as: <strong>Me (حسابك)</strong>
+        <br>• Who has access: <strong>Anyone (أي شخص يملك الرابط)</strong>
+        <br>ثم اضغط <strong>Deploy</strong> ووافق على الصلاحيات (Drive + Gmail).</div>
+      <div class="elevated p-2"><strong>4.</strong> انسخ رابط <strong>Web app URL</strong> والصقه في خانة <strong>رابط سحابة جوجل</strong> هنا في الإعدادات واضغط حفظ. بعدها سيتزامن الكمبيوتر والموبايل تلقائياً عند توفر النت!</div>
+    </div>
+  `, `<button class="btn btn-ghost" onclick="closeModal()">إغلاق</button>`, 'lg');
+};
+
+window.exportDbJson = function () {
+  const blob = new Blob([JSON.stringify(APP.db, null, 2)], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `secutech_backup_${todayYmd()}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+};
+
+window.importDbJson = function (ev) {
+  const file = ev.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const parsed = JSON.parse(reader.result);
+      if (!parsed || !parsed.items) throw new Error();
+      APP.db = parsed;
+      saveDb(true);
+      refreshCurrentView();
+      showToast('تم استيراد قاعدة البيانات بنجاح', 'success');
+    } catch (_) {
+      showToast('ملف JSON غير صالح', 'error');
+    }
+  };
+  reader.readAsText(file);
+};
+
+window.resetDemoDatabase = function () {
+  openConfirmModal(
+    'تصفير قاعدة البيانات',
+    'تحذير: سيتم استبدال كل البيانات الحالية بالبيانات التجريبية الافتراضية. هل أنت متأكد؟',
+    () => {
+      APP.db = window.SECUTECH_SEED();
+      saveDb(true);
+      refreshCurrentView();
+      showToast('تمت إعادة التهيئة لبيانات البداية', 'success');
+    },
+    true
+  );
+};

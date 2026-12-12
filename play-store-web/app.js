@@ -1,0 +1,684 @@
+'use strict';
+
+window.APP = {
+  db: null,
+  currentView: 'dashboard',
+  serverOnline: false,
+  saveTimer: null,
+  views: {},
+  posCart: [],
+  posState: {
+    customerId: 'CUST-00',
+    paymentMethod: 'نقدي',
+    accountId: 'ACC-CASH',
+    discount: 0,
+    taxRate: 0,
+    paid: '',
+    notes: '',
+    search: '',
+    category: 'الكل',
+    priceTier: 'sell'
+  }
+};
+
+const NAV_ITEMS = [
+  { group: 'نظرة عامة والمبيعات' },
+  { id: 'dashboard', label: 'لوحة التحكم', iconKey: 'dashboard' },
+  { id: 'pos', label: 'نقطة البيع والفواتير', iconKey: 'pos' },
+  { id: 'invoices', label: 'سجل الفواتير والضمان', iconKey: 'invoices' },
+  { group: 'المشاريع والتيار الخفيف' },
+  { id: 'quotations', label: 'المقايسات وعروض الأسعار', iconKey: 'quotations' },
+  { id: 'projects', label: 'مشاريع التركيبات والتشغيل', iconKey: 'projects' },
+  { id: 'calculator', label: 'حاسبة الكاميرات والهاردات', iconKey: 'calculator' },
+  { group: 'الصيانة والمخزن' },
+  { id: 'maintenance', label: 'الصيانة وعقود الدعم (AMC)', iconKey: 'maintenance' },
+  { id: 'inventory', label: 'المخزن والأصناف والباكدجات', iconKey: 'inventory' },
+  { id: 'purchases', label: 'المشتريات والموردين', iconKey: 'purchases' },
+  { group: 'العملاء والمالية' },
+  { id: 'customers', label: 'العملاء والفنيين', iconKey: 'customers' },
+  { id: 'finance', label: 'الخزينة والمصروفات والتقارير', iconKey: 'finance' },
+  { id: 'settings', label: 'الإعدادات والنسخ الاحتياطي', iconKey: 'settings' }
+];
+
+const VIEW_META = {
+  dashboard: ['لوحة التحكم', 'مؤشرات الأداء والمبيعات والمشاريع والتنبيهات الفورية'],
+  pos: ['نقطة البيع السريعة (POS)', 'بيع فوري بالباركود أو السيريال مع إصدار الضمان التلقائي'],
+  invoices: ['سجل الفواتير وتتبع السيريال', 'مراجعة الفواتير، المرتجعات، والبحث بالسيريال نمبر والضمان'],
+  quotations: ['المعاينات والمقايسات وعروض الأسعار', 'إنشاء عرض سعر توريد وتركيب وتحويله إلى مشروع بضغطة واحدة'],
+  projects: ['مشاريع التركيبات والتيار الخفيف', 'متابعة مراحل التنفيذ، الفنيين، الدفعات، ومحاضر الاستلام'],
+  calculator: ['حاسبة أنظمة المراقبة والتيار الخفيف', 'حساب مساحة الهارد ديسك، الباور سبلاي، وتقدير أطوال الكابلات'],
+  maintenance: ['مركز الصيانة وعقود الدعم الفني', 'تذاكر صيانة الكمبيوتر والكاميرات وعقود الصيانة السنوية'],
+  inventory: ['المخزن والأصناف والتجميعات', 'إدارة الكميات، الأسعار، النواقص، وتجميعات PC وباكدجات الكاميرات'],
+  purchases: ['فواتير المشتريات والموردين', 'توريد بضاعة للمخزن، كشف حساب الموردين، وسندات الصرف'],
+  customers: ['العملاء والفنيين والمهندسين', 'كشوف الحسابات، المديونيات، وحساب عمولات وعُهد الفنيين'],
+  finance: ['الخزينة والمصروفات والتقارير المالية', 'حركة الخزائن، المصروفات التشغيلية، وتقرير الأرباح والخسائر'],
+  settings: ['إعدادات النظام والنسخ الاحتياطي', 'بيانات الشركة، شروط الفواتير، المستخدمين، والنسخ الاحتياطي']
+};
+
+const ROLE_ALLOWED_VIEWS = {
+  admin: null,
+  cashier: new Set(['dashboard', 'pos', 'invoices', 'quotations', 'customers', 'inventory', 'maintenance']),
+  tech: new Set(['dashboard', 'projects', 'calculator', 'maintenance', 'inventory', 'quotations'])
+};
+
+function esc(str) {
+  return String(str == null ? '' : str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function jsArg(val) {
+  return esc(JSON.stringify(val == null ? '' : val));
+}
+
+function num(v) {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function fmtMoney(v) {
+  const cur = (APP.db && APP.db.settings && APP.db.settings.currency) || 'ج.م';
+  return `${num(v).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })} ${cur}`;
+}
+
+function fmtDate(d) {
+  if (!d) return '-';
+  return String(d).slice(0, 10);
+}
+
+function formatLocalYmd(dateObj) {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const d = String(dateObj.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function todayYmd() {
+  return formatLocalYmd(new Date());
+}
+
+function addDaysYmd(days, baseYmd = null) {
+  const d = baseYmd ? new Date(`${String(baseYmd).slice(0, 10)}T12:00:00`) : new Date();
+  d.setDate(d.getDate() + num(days));
+  return formatLocalYmd(d);
+}
+
+function addMonthsYmd(ymdStr, months) {
+  const d = ymdStr ? new Date(`${String(ymdStr).slice(0, 10)}T12:00:00`) : new Date();
+  const origDay = d.getDate();
+  d.setDate(1);
+  d.setMonth(d.getMonth() + num(months));
+  const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  d.setDate(Math.min(origDay, lastDay));
+  return formatLocalYmd(d);
+}
+
+function nextDocNumber(list, field, prefix, startNum = 1, padLen = 0, useOfflineTag = false) {
+  const devTag = (useOfflineTag && !APP.serverOnline && window.SyncEngine)
+    ? (SyncEngine.getMeta().deviceId.slice(-2) + '-')
+    : '';
+  let maxN = startNum - 1;
+  for (const row of (list || [])) {
+    const val = String((row && row[field]) || '');
+    const m = val.match(/(\d+)$/);
+    if (m) {
+      const n = Number(m[1]);
+      if (Number.isFinite(n) && n > maxN) maxN = n;
+    }
+  }
+  const nextStr = padLen > 0 ? String(maxN + 1).padStart(padLen, '0') : String(maxN + 1);
+  return `${prefix}${devTag}${nextStr}`;
+}
+
+function uid(prefix = 'ID') {
+  return `${prefix}-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`;
+}
+
+function getActiveUser() {
+  if (!APP.db) return { id: 'u_admin', name: 'المدير', role: 'admin' };
+  const s = APP.db.settings || {};
+  return (APP.db.users || []).find(x => x.id === s.activeUserId) || (APP.db.users || [])[0] || { id: 'u_admin', name: 'المدير', role: 'admin' };
+}
+
+function isAdmin() {
+  return getActiveUser().role === 'admin';
+}
+
+function canAccess(viewId) {
+  const role = getActiveUser().role || 'admin';
+  const allowed = ROLE_ALLOWED_VIEWS[role];
+  return !allowed || allowed.has(viewId);
+}
+
+function showToast(message, type = 'info') {
+  const stack = document.getElementById('toast-stack');
+  if (!stack) return;
+  const el = document.createElement('div');
+  el.className = `toast-item ${type}`;
+  el.textContent = message;
+  stack.appendChild(el);
+  setTimeout(() => {
+    el.style.opacity = '0';
+    el.style.transition = 'opacity 0.25s';
+    setTimeout(() => el.remove(), 250);
+  }, 3200);
+}
+
+function openModal(title, bodyHtml, footerHtml = '', size = '') {
+  const root = document.getElementById('modal-root');
+  root.innerHTML = `
+    <div class="modal-box ${size === 'lg' ? 'modal-lg' : ''}">
+      <div class="modal-header">
+        <h3 class="font-black text-base">${esc(title)}</h3>
+        <button class="btn btn-ghost btn-sm" onclick="closeModal()" aria-label="إغلاق">${icon('close', 16)}</button>
+      </div>
+      <div class="modal-body">${bodyHtml}</div>
+      ${footerHtml ? `<div class="modal-footer">${footerHtml}</div>` : ''}
+    </div>
+  `;
+  root.classList.remove('hidden');
+}
+
+function closeModal() {
+  const root = document.getElementById('modal-root');
+  root.classList.add('hidden');
+  root.innerHTML = '';
+}
+
+window.openConfirmModal = function (title, message, onConfirm, danger = true) {
+  window._pendingConfirmCb = onConfirm;
+  openModal(title, `
+    <div class="flex items-start gap-3 py-1">
+      <div style="color:${danger ? '#ef4444' : '#38bdf8'};padding-top:2px;">${icon('alert', 24)}</div>
+      <div class="text-sm" style="line-height:1.7;">${esc(message)}</div>
+    </div>
+  `, `
+    <button class="btn btn-ghost" onclick="closeModal()">إلغاء</button>
+    <button class="btn ${danger ? 'btn-danger' : 'btn-primary'}" onclick="const cb=window._pendingConfirmCb; closeModal(); if(cb) cb();">تأكيد</button>
+  `);
+};
+
+window.openInputModal = function (title, label, defaultValue, onConfirm, inputType = 'number') {
+  window._pendingInputCb = onConfirm;
+  openModal(title, `
+    <div>
+      <label class="field-label">${esc(label)}</label>
+      <input id="app-input-modal-val" type="${esc(inputType)}" value="${esc(defaultValue)}" onkeydown="if(event.key==='Enter'){ const v=this.value; const cb=window._pendingInputCb; closeModal(); if(cb) cb(v); }">
+    </div>
+  `, `
+    <button class="btn btn-ghost" onclick="closeModal()">إلغاء</button>
+    <button class="btn btn-success" onclick="const v=document.getElementById('app-input-modal-val').value; const cb=window._pendingInputCb; closeModal(); if(cb) cb(v);">تأكيد</button>
+  `);
+  setTimeout(() => {
+    const inp = document.getElementById('app-input-modal-val');
+    if (inp) { inp.focus(); inp.select(); }
+  }, 40);
+};
+
+window.sendWhatsAppMessage = function (phone, message) {
+  let clean = String(phone || '').replace(/[^\d+]/g, '');
+  if (!clean || clean === '-') {
+    showToast('لا يوجد رقم هاتف مسجل لهذا العميل', 'warn');
+    return;
+  }
+  if (clean.startsWith('01') && clean.length === 11) clean = '2' + clean;
+  else if (clean.startsWith('00')) clean = clean.slice(2);
+  else if (clean.startsWith('+')) clean = clean.slice(1);
+  const url = `https://wa.me/${clean}?text=${encodeURIComponent(message)}`;
+  window.open(url, '_blank', 'noopener');
+};
+
+function toggleSidebar(force) {
+  const sb = document.getElementById('app-sidebar');
+  const bd = document.getElementById('sidebar-backdrop');
+  const open = typeof force === 'boolean' ? force : !sb.classList.contains('open');
+  sb.classList.toggle('open', open);
+  bd.classList.toggle('hidden', !open);
+}
+
+function updateThemeButtonIcon() {
+  const btn = document.getElementById('theme-toggle-btn');
+  if (!btn) return;
+  const isDark = document.documentElement.classList.contains('dark');
+  btn.innerHTML = isDark ? icon('sun', 16) : icon('moon', 16);
+}
+
+function toggleTheme() {
+  const isDark = document.documentElement.classList.toggle('dark');
+  localStorage.setItem('secutech_theme', isDark ? 'dark' : 'light');
+  updateThemeButtonIcon();
+}
+
+function updateSaveIndicator(text, cls = 'text-green') {
+  const el = document.getElementById('save-status-label');
+  if (!el) return;
+  el.className = `text-xs ${cls}`;
+  el.textContent = text;
+}
+
+function saveDb(immediate = false) {
+  if (!APP.db) return;
+  updateSaveIndicator('● جاري الحفظ...', 'text-amber');
+  const localSaveDone = window.SyncEngine
+    ? SyncEngine.saveLocalDb(APP.db, true)
+    : Promise.resolve(localStorage.setItem('secutech_erp_db_v1', JSON.stringify(APP.db)));
+
+  clearTimeout(APP.saveTimer);
+  clearTimeout(APP.cloudSyncTimer);
+
+  const runSave = async () => {
+    try {
+      await localSaveDone;
+    } catch (_) {}
+
+    if (!window.SyncEngine || SyncEngine.isLocalServerHost()) {
+      try {
+        if (window.SyncEngine) {
+          await SyncEngine.pushToLocalServer(APP.db);
+        } else {
+          const res = await fetch('/api/save', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ data: APP.db })
+          });
+          if (res.ok) APP.serverOnline = true;
+        }
+      } catch (_) {
+        APP.serverOnline = false;
+      }
+    }
+
+    if (window.SyncEngine) {
+      SyncEngine.updateSyncBadges();
+      const meta = SyncEngine.getMeta();
+      if (navigator.onLine && meta.cloudUrl && meta.autoCloudSync !== false) {
+        APP.cloudSyncTimer = setTimeout(() => {
+          SyncEngine.syncAll({ silent: true }).then(() => SyncEngine.updateSyncBadges());
+        }, 4000);
+      }
+    } else {
+      updateSaveIndicator(APP.serverOnline ? '● محفوظ على السيرفر' : '● محفوظ محلياً (أوفلاين)', APP.serverOnline ? 'text-green' : 'text-amber');
+    }
+  };
+
+  if (immediate) runSave();
+  else APP.saveTimer = setTimeout(runSave, 350);
+}
+
+async function initApp() {
+  if (window.hydrateStaticIcons) window.hydrateStaticIcons();
+  updateThemeButtonIcon();
+
+  const meta = window.SyncEngine ? SyncEngine.getMeta() : { dirtyServer: false };
+  const localDb = window.SyncEngine ? await SyncEngine.loadLocalDb() : null;
+
+  let serverDb = null;
+  if (!window.SyncEngine || SyncEngine.isLocalServerHost()) {
+    try {
+      const res = await fetch('/api/data', { cache: 'no-store' });
+      if (res.ok) {
+        const json = await res.json();
+        APP.serverOnline = true;
+        if (json && json.data) serverDb = json.data;
+      }
+    } catch (_) {
+      APP.serverOnline = false;
+    }
+  }
+
+  if (window.SyncEngine && APP.serverOnline) {
+    await SyncEngine.pullServerSyncConfig();
+  }
+
+  let loaded = null;
+  let needPostInitSync = false;
+
+  if (localDb && meta.dirtyServer) {
+    loaded = localDb;
+    needPostInitSync = APP.serverOnline;
+  } else if (serverDb && localDb) {
+    const serverTime = Date.parse(serverDb._updatedAt || serverDb._savedAt || '') || 0;
+    const localTime = Date.parse(localDb._updatedAt || localDb._savedAt || '') || 0;
+    loaded = localTime > serverTime ? localDb : serverDb;
+    if (localTime > serverTime && APP.serverOnline) needPostInitSync = true;
+  } else {
+    loaded = serverDb || localDb;
+  }
+
+  if (!loaded) {
+    try {
+      const ls = localStorage.getItem('secutech_erp_db_v1');
+      if (ls) loaded = JSON.parse(ls);
+    } catch (_) {}
+  }
+
+  if (!loaded || !loaded.items) {
+    loaded = window.SECUTECH_SEED();
+    APP.db = loaded;
+    saveDb(true);
+  } else {
+    APP.db = loaded;
+    if (window.SyncEngine && loaded === serverDb) {
+      SyncEngine.saveLocalDb(APP.db, false);
+    }
+  }
+
+  normalizeDbStructure();
+  updateHeaderMeta();
+  renderSidebar();
+  navigateTo(APP.currentView);
+
+  if (window.SyncEngine) {
+    SyncEngine.startAutoSyncListeners();
+    SyncEngine.updateSyncBadges();
+    if (needPostInitSync) {
+      SyncEngine.syncWithLocalServer({ silent: false }).then(() => SyncEngine.updateSyncBadges());
+    } else if (navigator.onLine) {
+      const updatedMeta = SyncEngine.getMeta();
+      if (updatedMeta.cloudUrl && updatedMeta.autoCloudSync !== false) {
+        SyncEngine.syncWithCloud('sync', { silent: true }).then(() => SyncEngine.updateSyncBadges());
+      }
+    }
+  }
+
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }
+
+  document.addEventListener('click', (e) => {
+    const box = document.getElementById('global-search-results');
+    const wrap = document.querySelector('.topbar-search');
+    if (box && wrap && !wrap.contains(e.target)) box.classList.add('hidden');
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      const modalRoot = document.getElementById('modal-root');
+      if (modalRoot && !modalRoot.classList.contains('hidden')) {
+        closeModal();
+        return;
+      }
+      const box = document.getElementById('global-search-results');
+      if (box) box.classList.add('hidden');
+    } else if (e.key === 'F2') {
+      e.preventDefault();
+      const target = APP.currentView === 'pos'
+        ? document.getElementById('pos-search-box')
+        : document.getElementById('global-search-input');
+      if (target) { target.focus(); target.select(); }
+    } else if (e.key === 'F4' && APP.currentView === 'pos') {
+      e.preventDefault();
+      if (typeof window.finalizePosInvoice === 'function') window.finalizePosInvoice('a4');
+    }
+  });
+}
+
+function normalizeDbStructure() {
+  const seed = window.SECUTECH_SEED();
+  for (const key of Object.keys(seed)) {
+    if (APP.db[key] == null) APP.db[key] = seed[key];
+  }
+}
+
+function updateHeaderMeta() {
+  const s = APP.db.settings || {};
+  const brandEl = document.getElementById('brand-company-name');
+  if (brandEl) brandEl.textContent = s.companyName || 'الأمان تكنولوجي';
+  const u = getActiveUser();
+  const uEl = document.getElementById('active-user-label');
+  if (uEl && u) uEl.textContent = u.name;
+
+  const posBtn = document.getElementById('topbar-quick-pos');
+  const qtBtn = document.getElementById('topbar-quick-quote');
+  if (posBtn) posBtn.style.display = canAccess('pos') ? '' : 'none';
+  if (qtBtn) qtBtn.style.display = canAccess('quotations') ? '' : 'none';
+}
+
+function renderSidebar() {
+  const nav = document.getElementById('sidebar-nav');
+  if (!nav || !APP.db) return;
+  const lowStockCount = (APP.db.items || []).filter(i => num(i.stock) <= num(i.minStock)).length;
+  const openTickets = (APP.db.maintenanceTickets || []).filter(t => t.status !== 'تم التسليم').length;
+  const activeProjects = (APP.db.projects || []).filter(p => p.stage !== 'تم التسليم والضمان').length;
+
+  const html = [];
+  let currentGroupLabel = null;
+  let currentGroupItems = [];
+
+  const flushGroup = () => {
+    if (!currentGroupItems.length) return;
+    if (currentGroupLabel) html.push(`<div class="nav-group-label">${esc(currentGroupLabel)}</div>`);
+    html.push(...currentGroupItems);
+    currentGroupItems = [];
+  };
+
+  for (const item of NAV_ITEMS) {
+    if (item.group) {
+      flushGroup();
+      currentGroupLabel = item.group;
+      continue;
+    }
+    if (!canAccess(item.id)) continue;
+    let badge = '';
+    if (item.id === 'inventory' && lowStockCount > 0) badge = `<span class="nav-badge">${lowStockCount}</span>`;
+    if (item.id === 'maintenance' && openTickets > 0) badge = `<span class="nav-badge">${openTickets}</span>`;
+    if (item.id === 'projects' && activeProjects > 0) badge = `<span class="nav-badge" style="background:rgba(56,189,248,0.18);color:#38BDF8;">${activeProjects}</span>`;
+    currentGroupItems.push(`
+      <button class="nav-item ${APP.currentView === item.id ? 'active' : ''}" onclick="navigateTo('${item.id}')">
+        <span class="nav-item-left">${icon(item.iconKey, 17)}<span>${esc(item.label)}</span></span>
+        ${badge}
+      </button>
+    `);
+  }
+  flushGroup();
+  nav.innerHTML = html.join('');
+
+  document.querySelectorAll('.mobile-nav-btn').forEach(btn => {
+    const v = btn.dataset.nav;
+    btn.style.display = canAccess(v) ? '' : 'none';
+    btn.classList.toggle('active', v === APP.currentView);
+  });
+}
+
+function navigateTo(viewId) {
+  if (!VIEW_META[viewId]) viewId = 'dashboard';
+  if (!canAccess(viewId)) {
+    showToast('ليس لديك صلاحية للوصول إلى هذا القسم', 'error');
+    viewId = 'dashboard';
+  }
+  APP.currentView = viewId;
+  const [title, sub] = VIEW_META[viewId];
+  document.getElementById('page-title').textContent = title;
+  document.getElementById('page-subtitle').textContent = sub;
+  renderSidebar();
+  toggleSidebar(false);
+
+  const container = document.getElementById('app-content');
+  const renderer = APP.views[viewId];
+  if (typeof renderer === 'function') {
+    container.innerHTML = '';
+    renderer(container);
+  } else {
+    container.innerHTML = `<div class="card card-pad">جاري تحميل القسم...</div>`;
+  }
+}
+
+function refreshCurrentView() {
+  renderSidebar();
+  updateHeaderMeta();
+  const container = document.getElementById('app-content');
+  const renderer = APP.views[APP.currentView];
+  if (renderer) renderer(container);
+}
+
+function handleGlobalSearch(q) {
+  const box = document.getElementById('global-search-results');
+  const query = String(q || '').trim().toLowerCase();
+  if (!query) {
+    box.classList.add('hidden');
+    return;
+  }
+  const hits = [];
+  for (const it of APP.db.items || []) {
+    if ((it.name + ' ' + it.code).toLowerCase().includes(query)) {
+      hits.push({ tag: 'صنف', title: it.name, sub: `${it.code} • متاح: ${it.stock} • ${fmtMoney(it.sellPrice)}`, action: () => navigateTo('inventory') });
+    }
+  }
+  if (canAccess('invoices')) {
+    for (const sr of APP.db.serialRegistry || []) {
+      if ((sr.serial + ' ' + sr.customerName).toLowerCase().includes(query)) {
+        hits.push({ tag: 'سيريال', title: `${sr.serial} — ${sr.itemName}`, sub: `فاتورة ${sr.invoiceNo} • ضمان حتى ${sr.warrantyEnd}`, action: () => navigateTo('invoices') });
+      }
+    }
+  }
+  if (canAccess('customers')) {
+    for (const c of APP.db.customers || []) {
+      if ((c.name + ' ' + c.phone).toLowerCase().includes(query)) {
+        hits.push({ tag: 'عميل', title: c.name, sub: `${c.phone} • رصيد: ${fmtMoney(c.balance)}`, action: () => navigateTo('customers') });
+      }
+    }
+  }
+  if (canAccess('projects')) {
+    for (const p of APP.db.projects || []) {
+      if ((p.title + ' ' + p.code + ' ' + p.customerName).toLowerCase().includes(query)) {
+        hits.push({ tag: 'مشروع', title: p.title, sub: `${p.code} • ${p.stage}`, action: () => navigateTo('projects') });
+      }
+    }
+  }
+  if (canAccess('invoices')) {
+    for (const inv of APP.db.invoices || []) {
+      if ((inv.number + ' ' + inv.customerName).toLowerCase().includes(query)) {
+        hits.push({ tag: 'فاتورة', title: `${inv.number} — ${inv.customerName}`, sub: `${fmtMoney(inv.total)} • ${fmtDate(inv.date)}`, action: () => navigateTo('invoices') });
+      }
+    }
+  }
+
+  if (!hits.length) {
+    box.innerHTML = `<div class="p-3 text-xs text-muted">لا توجد نتائج مطابقة لـ "${esc(q)}"</div>`;
+  } else {
+    window._globalSearchHits = hits.slice(0, 12);
+    box.innerHTML = window._globalSearchHits.map((h, idx) => `
+      <div class="search-hit" onclick="window._globalSearchHits[${idx}].action(); document.getElementById('global-search-results').classList.add('hidden');">
+        <div>
+          <div class="font-bold text-sm">${esc(h.title)}</div>
+          <div class="text-xs text-muted">${esc(h.sub)}</div>
+        </div>
+        <span class="badge badge-blue">${esc(h.tag)}</span>
+      </div>
+    `).join('');
+  }
+  box.classList.remove('hidden');
+}
+
+function openSwitchUserModal() {
+  const users = APP.db.users || [];
+  const activeId = APP.db.settings.activeUserId;
+  openModal('تبديل المستخدم النشط', `
+    <div class="flex flex-col gap-2">
+      ${users.map(u => `
+        <div class="elevated p-3 flex items-center justify-between">
+          <div>
+            <div class="font-bold">${esc(u.name)}</div>
+            <div class="text-xs text-muted">الصلاحية: ${u.role === 'admin' ? 'مدير شامل' : u.role === 'cashier' ? 'مبيعات وكاشير' : 'مهندس تركيبات وصيانة'}</div>
+          </div>
+          ${u.id === activeId
+            ? `<span class="badge badge-green">نشط حالياً</span>`
+            : `<button class="btn btn-primary btn-sm" onclick="switchUser('${esc(u.id)}')">${icon('lock', 14)} دخول</button>`}
+        </div>
+      `).join('')}
+    </div>
+  `);
+}
+
+function switchUser(userId) {
+  const u = (APP.db.users || []).find(x => x.id === userId);
+  if (!u) return;
+  if (!u.pin) {
+    completeUserSwitch(u);
+    return;
+  }
+  openPinModal(u);
+}
+
+function openPinModal(u) {
+  window._pinEntry = '';
+  window._pinTargetUser = u;
+  const maxLen = Math.max(4, String(u.pin).length);
+  openModal(`أدخل رمز PIN — ${u.name}`, `
+    <div class="pin-pad-wrap text-center">
+      <div class="text-xs text-sub">أدخل رمز المرور المكون من ${maxLen} أرقام</div>
+      <div id="pin-dots-box" class="pin-dots">
+        ${Array.from({ length: maxLen }, () => `<span class="pin-dot"></span>`).join('')}
+      </div>
+      <div class="pin-grid">
+        ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button type="button" class="pin-key" onclick="pressPinKey('${n}')">${n}</button>`).join('')}
+        <button type="button" class="pin-key text-xs" onclick="pressPinKey('clear')">مسح</button>
+        <button type="button" class="pin-key" onclick="pressPinKey('0')">0</button>
+        <button type="button" class="pin-key text-xs" onclick="pressPinKey('back')">⌫</button>
+      </div>
+    </div>
+  `, `<button class="btn btn-ghost" onclick="openSwitchUserModal()">رجوع</button>`);
+}
+
+window.pressPinKey = function (k) {
+  const u = window._pinTargetUser;
+  if (!u) return;
+  const targetLen = String(u.pin).length;
+  if (k === 'clear') window._pinEntry = '';
+  else if (k === 'back') window._pinEntry = window._pinEntry.slice(0, -1);
+  else if (window._pinEntry.length < targetLen) window._pinEntry += k;
+
+  const dots = document.querySelectorAll('#pin-dots-box .pin-dot');
+  dots.forEach((d, idx) => d.classList.toggle('filled', idx < window._pinEntry.length));
+
+  if (window._pinEntry.length === targetLen) {
+    if (window._pinEntry === String(u.pin)) {
+      completeUserSwitch(u);
+    } else {
+      window._pinEntry = '';
+      dots.forEach(d => d.classList.remove('filled'));
+      showToast('رمز PIN غير صحيح!', 'error');
+    }
+  }
+};
+
+function completeUserSwitch(u) {
+  APP.db.settings.activeUserId = u.id;
+  saveDb();
+  updateHeaderMeta();
+  renderSidebar();
+  closeModal();
+  if (!canAccess(APP.currentView)) navigateTo('dashboard');
+  else refreshCurrentView();
+  showToast(`مرحباً ${u.name}`, 'success');
+}
+
+function printHtmlDocument(html, thermal = false) {
+  const area = document.getElementById('print-area');
+  area.innerHTML = `<div class="${thermal ? 'print-thermal' : 'print-a4'}">${html}</div>`;
+  setTimeout(() => window.print(), 100);
+}
+
+function recordTreasuryTx(type, accountId, amount, category, ref, note) {
+  const val = num(amount);
+  if (val <= 0) return;
+  const acc = (APP.db.accounts || []).find(a => a.id === accountId) || APP.db.accounts[0];
+  if (!acc) return;
+  if (type === 'in') acc.balance = num(acc.balance) + val;
+  else acc.balance = num(acc.balance) - val;
+  APP.db.treasuryTx.unshift({
+    id: uid('TX'),
+    date: new Date().toISOString(),
+    type,
+    accountId: acc.id,
+    amount: val,
+    category,
+    ref,
+    note
+  });
+}
+
+window.addEventListener('DOMContentLoaded', initApp);
