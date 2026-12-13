@@ -1292,20 +1292,26 @@ window.camtechTenantPreviewSync = async function () {
     const branchId = document.getElementById('camtech-sb-branch-select')?.value || window.camtechTenantSelectedBranchId;
     if (!companyId || !branchId) throw new Error('اختر الشركة والفرع أولاً');
     if (!window.APP || !APP.db) throw new Error('قاعدة البيانات المحلية غير جاهزة');
-    if (output) output.textContent = 'جاري قراءة ومقارنة السجلات دون تعديلها...';
-    const report = await CamTechTenant.previewBranchSync(APP.db, companyId, branchId);
-    const summary = 'سجلات محلية فقط: ' + report.localOnly +
-      ' | سجلات سحابية فقط: ' + report.cloudOnly +
-      ' | متطابقة: ' + report.identical +
-      ' | اختلافات تحتاج قراراً: ' + report.conflicts +
-      ' | محذوفة سحابياً: ' + report.deletedInCloud +
-      ' | سجلات محلية غير صالحة: ' + report.invalidLocal +
-      ' | مجموعات غير صالحة: ' + report.invalidCollections +
-      ' | سجلات سحابية غير صالحة: ' + report.invalidCloud +
-      ' | معرّفات محلية مكررة: ' + report.duplicateLocalIds +
-      ' | سجلات سحابية مكررة: ' + report.duplicateCloudRecords;
-    if (output) output.textContent = summary + ' — لم يتم رفع أو تنزيل أو حذف أي بيانات.';
-    camtechTenantSetStatus('اكتملت معاينة المزامنة للفرع المحدد دون تغيير البيانات.', false);
+    if (!window.CamTechTenantSync) throw new Error('محرك مزامنة الفروع غير محمل');
+    if (output) output.textContent = 'جاري فحص السجلات والتعارضات دون تنفيذ أي كتابة...';
+    const report = await CamTechTenantSync.syncBranch(APP.db, companyId, branchId, { dryRun: true });
+    if (!report.ok) {
+      const examples = (report.conflicts || []).slice(0, 5).map(item => item.key + ': ' + item.reason).join(' | ');
+      const message = report.message + ' عدد التعارضات: ' + (report.conflicts || []).length + (examples ? ' — ' + examples : '');
+      if (output) output.textContent = message;
+      camtechTenantSetStatus(message, true);
+      return;
+    }
+    const p = report.planned;
+    let summary = 'معاينة فقط — رفع جديد: ' + p.uploadNew +
+      '، تحديثات مرفوعة: ' + p.uploadUpdates +
+      '، حذف مرفوع: ' + p.uploadDeletes +
+      '، تنزيل جديد: ' + p.downloadNew +
+      '، تحديثات منزّلة: ' + p.downloadUpdates +
+      '، حذف سحابي سيُطبق: ' + p.applyCloudDeletes + '.';
+    if (report.requiresInitialAdoption) summary += ' هذه أول مزامنة وبها ' + report.initialUploadCount + ' سجل محلي؛ يلزم تحديد موافقة الرفع الصريحة قبل التنفيذ.';
+    if (output) output.textContent = summary + ' لم يتم تغيير أي بيانات.';
+    camtechTenantSetStatus('اكتملت المعاينة دون تغيير البيانات.', false);
   } catch (error) {
     if (output) output.textContent = error.message || 'تعذرت معاينة المزامنة';
     camtechTenantSetStatus(error.message || 'تعذرت معاينة المزامنة', true);
