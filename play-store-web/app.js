@@ -724,6 +724,7 @@ window.checkCamTechUpdate = async function (silent = false) {
     }
     const apk = (release.assets || []).find(asset => asset.name === 'CamTech.apk');
     const downloadUrl = apk ? apk.browser_download_url : release.html_url;
+    window._camtechUpdateDownloadUrl = downloadUrl;
     const safeVersion = esc(latest);
     openModal('يتوفر تحديث جديد لـ CamTech', `
       <div class="text-sm" style="line-height:1.9">
@@ -733,7 +734,7 @@ window.checkCamTechUpdate = async function (silent = false) {
       </div>
     `, `
       <button class="btn btn-ghost" onclick="closeModal()">لاحقاً</button>
-      <button class="btn btn-primary" onclick="window.open(${JSON.stringify(downloadUrl)}, '_blank', 'noopener'); closeModal();">تحميل التحديث</button>
+      <button class="btn btn-primary" onclick="window.open(window._camtechUpdateDownloadUrl, '_blank', 'noopener'); closeModal();">تحميل التحديث</button>
     `);
   } catch (error) {
     if (!silent) showToast(error.message || 'تعذر فحص التحديثات حالياً', 'error');
