@@ -201,6 +201,7 @@ window.CamTechTenant = (function () {
     if (!(await isBranchMember(companyId, branchId))) throw new Error('ليس لديك صلاحية الوصول إلى هذا الفرع؛ أوقفنا المعاينة لحماية البيانات');
     const entityTypes = ['items','bundles','customers','suppliers','technicians','accounts','invoices','quotations','projects','maintenanceTickets','amcContracts','purchases','expenses','treasuryTx','serialRegistry'];
     const remote = await listBusinessRecords(companyId, branchId);
+    const report = { localOnly: 0, cloudOnly: 0, identical: 0, conflicts: 0, invalidLocal: 0, invalidCollections: 0, duplicateLocalIds: 0, invalidCloud: 0, duplicateCloudRecords: 0, deletedInCloud: 0, byType: {} };
     const remoteByKey = new Map();
     const duplicateCloudKeys = new Set();
     for (const row of remote) {
@@ -220,7 +221,6 @@ window.CamTechTenant = (function () {
         remoteByKey.set(key, row);
       }
     }
-    const report = { localOnly: 0, cloudOnly: 0, identical: 0, conflicts: 0, invalidLocal: 0, invalidCollections: 0, duplicateLocalIds: 0, invalidCloud: 0, duplicateCloudRecords: 0, deletedInCloud: 0, byType: {} };
     for (const type of entityTypes) {
       const rawRows = database[type];
       if (rawRows != null && !Array.isArray(rawRows)) report.invalidCollections++;
