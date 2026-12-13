@@ -1297,7 +1297,7 @@ window.camtechTenantPreviewSync = async function () {
       ' | متطابقة: ' + report.identical +
       ' | اختلافات تحتاج قراراً: ' + report.conflicts +
       ' | محذوفة سحابياً: ' + report.deletedInCloud +
-      ' | سجلات محلية غير صالحة: ' + report.invalidLocal;
+      ' | سجلات محلية غير صالحة: ' + report.invalidLocal +\n      ' | مجموعات غير صالحة: ' + report.invalidCollections +\n      ' | سجلات سحابية غير صالحة: ' + report.invalidCloud +\n      ' | معرّفات محلية مكررة: ' + report.duplicateLocalIds +\n      ' | سجلات سحابية مكررة: ' + report.duplicateCloudRecords;
     if (output) output.textContent = summary + ' — لم يتم رفع أو تنزيل أو حذف أي بيانات.';
     camtechTenantSetStatus('اكتملت معاينة المزامنة للفرع المحدد دون تغيير البيانات.', false);
   } catch (error) {
