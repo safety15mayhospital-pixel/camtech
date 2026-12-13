@@ -409,6 +409,29 @@ APP.views.settings = function (el) {
         </div>
 
         <div class="card card-pad">
+          <h3 class="font-black text-base mb-2 flex items-center gap-2">${icon('cloud', 18)} ربط CamTech السحابي (Supabase)</h3>
+          <p class="text-xs text-muted mb-3">إعداد اتصال هذا الجهاز بحساب الشركة السحابي. استخدم مفتاح Publishable فقط؛ لا تضع service_role هنا.</p>
+          <div class="grid grid-2 gap-2 mb-2">
+            <div style="grid-column:1/-1;"><label class="field-label">رابط مشروع Supabase</label><input id="camtech-sb-url" type="url" dir="ltr" placeholder="https://xxxx.supabase.co"></div>
+            <div style="grid-column:1/-1;"><label class="field-label">Publishable / anon key</label><input id="camtech-sb-key" type="password" dir="ltr" autocomplete="off" placeholder="sb_publishable_..."></div>
+            <div><label class="field-label">البريد الإلكتروني</label><input id="camtech-sb-email" type="email" dir="ltr" autocomplete="username"></div>
+            <div><label class="field-label">كلمة مرور الحساب</label><input id="camtech-sb-password" type="password" dir="ltr" autocomplete="current-password"></div>
+          </div>
+          <div class="flex flex-wrap gap-2 mb-2">
+            <button class="btn btn-success btn-sm" onclick="camtechTenantConfigure()">حفظ واختبار الإعداد</button>
+            <button class="btn btn-primary btn-sm" onclick="camtechTenantSignIn()">تسجيل الدخول</button>
+            <button class="btn btn-ghost btn-sm" onclick="camtechTenantSignOut()">تسجيل الخروج</button>
+          </div>
+          <div class="border-t pt-3 mt-3">
+            <label class="field-label">اسم الشركة لإنشاء مساحة جديدة</label>
+            <div class="flex gap-2"><input id="camtech-sb-company" type="text" placeholder="اسم الشركة"><button class="btn btn-primary btn-sm" onclick="camtechTenantCreateCompany()">إنشاء شركة</button></div>
+            <div class="flex flex-wrap gap-2 mt-2"><button class="btn btn-ghost btn-sm" onclick="camtechTenantLoadCompanies()">تحديث قائمة الشركات</button></div>
+            <div id="camtech-tenant-companies" class="text-xs text-sub mt-2">لم يتم تحميل الشركات بعد.</div>
+          </div>
+          <div id="camtech-tenant-status" class="text-xs text-sub mt-3" role="status">لم يتم اختبار اتصال Supabase من هذا الجهاز.</div>
+        </div>
+
+        <div class="card card-pad">
           <h3 class="font-black text-base mb-2 flex items-center gap-2">${icon('user', 18)} المستخدمون وصلاحيات الدخول</h3>
           <div class="flex justify-end mb-2"><button class="btn btn-primary btn-sm" onclick="openUserEditor()">${icon('plus', 14)} إضافة مستخدم</button></div>
           <div class="flex flex-col gap-2">
@@ -1143,6 +1166,82 @@ window.importDbJson = function (ev) {
   };
   if (/\.xlsx?$/i.test(file.name)) reader.readAsArrayBuffer(file);
   else reader.readAsText(file, 'UTF-8');
+};
+
+window.camtechTenantSetStatus = function (message, isError) {
+  const el = document.getElementById('camtech-tenant-status');
+  if (el) { el.textContent = message; el.style.color = isError ? 'var(--danger, #dc2626)' : ''; }
+};
+window.camtechTenantConfigure = async function () {
+  try {
+    if (!window.CamTechTenant) throw new Error('وحدة الاتصال السحابي غير محملة');
+    const url = document.getElementById('camtech-sb-url')?.value || '';
+    const key = document.getElementById('camtech-sb-key')?.value || '';
+    const result = CamTechTenant.configure(url, key);
+    await CamTechTenant.getClient();
+    camtechTenantSetStatus('تم حفظ إعدادات هذا الجهاز وتحميل مكتبة Supabase. الرابط: ' + result.url, false);
+    showToast('تم إعداد اتصال Supabase على هذا الجهاز', 'success');
+  } catch (error) {
+    camtechTenantSetStatus(error.message || 'تعذر إعداد الاتصال', true);
+    showToast(error.message || 'تعذر إعداد الاتصال', 'error');
+  }
+};
+window.camtechTenantSignIn = async function () {
+  try {
+    const email = document.getElementById('camtech-sb-email')?.value || '';
+    const password = document.getElementById('camtech-sb-password')?.value || '';
+    if (!email.trim() || !password) throw new Error('أدخل البريد وكلمة المرور داخل البرنامج');
+    await CamTechTenant.signIn(email, password);
+    document.getElementById('camtech-sb-password').value = '';
+    camtechTenantSetStatus('تم تسجيل الدخول بنجاح بالحساب ' + email.trim(), false);
+    await camtechTenantLoadCompanies();
+    showToast('تم تسجيل الدخول إلى Supabase', 'success');
+  } catch (error) {
+    camtechTenantSetStatus(error.message || 'فشل تسجيل الدخول', true);
+    showToast(error.message || 'فشل تسجيل الدخول', 'error');
+  }
+};
+window.camtechTenantSignOut = async function () {
+  try {
+    await CamTechTenant.signOut();
+    camtechTenantSetStatus('تم تسجيل الخروج من الحساب السحابي.', false);
+    const list = document.getElementById('camtech-tenant-companies');
+    if (list) list.textContent = 'سجّل الدخول لعرض الشركات.';
+  } catch (error) {
+    camtechTenantSetStatus(error.message || 'تعذر تسجيل الخروج', true);
+  }
+};
+window.camtechTenantCreateCompany = async function () {
+  try {
+    const name = document.getElementById('camtech-sb-company')?.value || '';
+    if (name.trim().length < 2) throw new Error('اكتب اسم الشركة (حرفان على الأقل)');
+    const id = await CamTechTenant.createCompany(name);
+    camtechTenantSetStatus('تم إنشاء الشركة والفرع الرئيسي. معرّف الشركة: ' + id, false);
+    await camtechTenantLoadCompanies();
+    showToast('تم إنشاء الشركة والفرع الرئيسي', 'success');
+  } catch (error) {
+    camtechTenantSetStatus(error.message || 'تعذر إنشاء الشركة', true);
+    showToast(error.message || 'تعذر إنشاء الشركة', 'error');
+  }
+};
+window.camtechTenantLoadCompanies = async function () {
+  try {
+    const companies = await CamTechTenant.listCompanies();
+    const el = document.getElementById('camtech-tenant-companies');
+    if (el) {
+      el.replaceChildren();
+      if (!companies.length) el.textContent = 'لا توجد شركات مرتبطة بهذا الحساب حتى الآن.';
+      companies.forEach(company => {
+        const row = document.createElement('div');
+        row.className = 'elevated p-2 mb-1';
+        row.textContent = company.name + ' — ' + company.id;
+        el.appendChild(row);
+      });
+    }
+    camtechTenantSetStatus('تم تحميل ' + companies.length + ' شركة من Supabase.', false);
+  } catch (error) {
+    camtechTenantSetStatus(error.message || 'تعذر تحميل الشركات', true);
+  }
 };
 
 window.resetDemoDatabase = function () {
