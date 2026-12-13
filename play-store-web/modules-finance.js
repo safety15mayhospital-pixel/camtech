@@ -423,6 +423,47 @@ APP.views.settings = function (el) {
 
       <div class="flex flex-col gap-4">
         <div class="card card-pad">
+          <div class="flex items-center justify-between gap-2 mb-2">
+            <h3 class="font-black text-base flex items-center gap-2">${icon('save', 18)} النسخ الاحتياطي التلقائي (محلي طول العمر + Gmail)</h3>
+            <button class="btn btn-primary btn-sm" onclick="if(typeof runDailyAutoSnapshot==='function'){runDailyAutoSnapshot(true); refreshCurrentView(); showToast('تم حفظ نسخة احتياطية الآن','success');}">${icon('save', 14)} حفظ لقطة الآن</button>
+          </div>
+          <p class="text-xs text-muted mb-3">يحفظ البرنامج بياناتك محلياً بشكل دائم + لقطات يومية تلقائية على جهازك، ويمكن ربط جيميل العميل بضغطة واحدة ليُرسل نسخة عند كل حركة فور توفر الإنترنت.</p>
+          <div class="elevated p-2 mb-3 text-xs flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <strong>النسخ التلقائي لـ Gmail العميل:</strong>
+              <span>${localStorage.getItem('camtech_gmail_oauth_email_v1') ? '🟢 مربوط بـ ' + esc(localStorage.getItem('camtech_gmail_oauth_email_v1')) : '⚪ غير مربوط بعد'}</span>
+            </div>
+            <div class="flex gap-2">
+              <button class="btn btn-primary btn-sm" onclick="if(typeof connectClientGmail==='function') connectClientGmail(false)">${localStorage.getItem('camtech_gmail_oauth_email_v1') ? 'تغيير / تجديد Gmail' : 'ربط حساب Gmail'}</button>
+              ${localStorage.getItem('camtech_gmail_oauth_email_v1') ? '<button class="btn btn-success btn-sm" onclick="flushGmailAutoBackup(true)">إرسال الآن</button><button class="btn btn-ghost btn-sm" onclick="disconnectClientGmail()">فصل</button>' : ''}
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-2 mb-3">
+            <button class="btn btn-success btn-sm" onclick="if(typeof markExternalBackupDone==='function') markExternalBackupDone(); if(window.SyncEngine) SyncEngine.shareBackupFile();">${icon('mail', 14)} إرسال نسخة لواتساب / Gmail</button>
+            <button class="btn btn-primary btn-sm" onclick="exportDbJson()">تنزيل نسخة (JSON)</button>
+            <label class="btn btn-ghost btn-sm" style="cursor:pointer;">استرجاع من ملف<input type="file" accept=".json" style="display:none;" onchange="importDbJson(event)"></label>
+          </div>
+          <div class="table-wrap" style="max-height:170px;overflow-y:auto;">
+            <table class="data-table">
+              <thead><tr><th>التاريخ</th><th>الأصناف</th><th>الفواتير</th><th>استرجاع</th></tr></thead>
+              <tbody>
+                ${(typeof getAutoSnapshots === 'function' ? getAutoSnapshots() : []).map(s => `
+                  <tr>
+                    <td class="text-xs font-bold">${esc(s.date)}</td>
+                    <td class="text-xs">${s.itemsCount || 0}</td>
+                    <td class="text-xs">${s.invoicesCount || 0}</td>
+                    <td><button class="btn btn-ghost btn-sm" onclick="restoreAutoSnapshot('${esc(s.date)}')">استرجاع</button></td>
+                  </tr>
+                `).join('') || '<tr><td colspan="4" class="text-muted text-center p-2 text-xs">يتم إنشاء أول نسخة تلقائية مع استخدام البرنامج</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <details class="card card-pad">
+          <summary style="cursor:pointer;font-weight:800;font-size:14px;">إعدادات المزامنة المتقدمة والسحابة (اختياري للمتخصصين)</summary>
+          <div class="flex flex-col gap-4 mt-3">
+        <div class="card card-pad">
           <div class="flex items-center justify-between gap-2 mb-3">
             <h3 class="font-black text-base flex items-center gap-2">${icon('sync', 18)} حالة الحفظ والمزامنة الثلاثية</h3>
             <button class="btn btn-primary btn-sm" onclick="runFullSyncNow()">${icon('sync', 14)} مزامنة شاملة الآن</button>
@@ -540,6 +581,8 @@ APP.views.settings = function (el) {
           </div>
           <div id="server-backups-list" class="text-xs text-sub">جاري تحميل قائمة النسخ الاحتياطية...</div>
         </div>
+          </div>
+        </details>
       </div>
     </div>
   `;
@@ -859,7 +902,8 @@ window.exportDbJson = function () {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `secutech_backup_${todayYmd()}.json`;
+  a.download = `camtech_backup_${todayYmd()}.json`;
+  if (typeof markExternalBackupDone === 'function') markExternalBackupDone();
   a.click();
   URL.revokeObjectURL(url);
 };

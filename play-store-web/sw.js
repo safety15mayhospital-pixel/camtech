@@ -1,4 +1,4 @@
-const CACHE_NAME = 'camtech-v9';
+const CACHE_NAME = 'camtech-v12';
 const STATIC_ASSETS = [
   '/',
   '/index.html',

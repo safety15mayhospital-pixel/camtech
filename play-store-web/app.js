@@ -276,7 +276,8 @@ function saveDb(immediate = false) {
 
     if (!window.SyncEngine || SyncEngine.isLocalServerHost()) {
       try {
-        if (window.SyncEngine) {
+        if (typeof queueGmailAutoBackup === 'function') queueGmailAutoBackup();
+  if (window.SyncEngine) {
           await SyncEngine.pushToLocalServer(APP.db);
         } else {
           const res = await fetch('/api/save', {
@@ -309,6 +310,9 @@ function saveDb(immediate = false) {
 }
 
 async function initApp() {
+  if (navigator.storage && navigator.storage.persist) {
+    navigator.storage.persist().catch(() => {});
+  }
   if (window.hydrateStaticIcons) window.hydrateStaticIcons();
   updateThemeButtonIcon();
 
@@ -374,6 +378,8 @@ async function initApp() {
   renderSidebar();
   navigateTo(APP.currentView);
   if (typeof initTrialGuard === 'function') initTrialGuard();
+  if (typeof runDailyAutoSnapshot === 'function') runDailyAutoSnapshot();
+  if (typeof checkBackupReminder === 'function') setTimeout(checkBackupReminder, 2500);
 
   if (window.SyncEngine) {
     SyncEngine.startAutoSyncListeners();
@@ -894,3 +900,252 @@ function initTrialGuard() {
   if (trialCheckTimer) clearInterval(trialCheckTimer);
   trialCheckTimer = setInterval(checkTrialStatus, 60000);
 }
+
+
+// ==================== النسخ الاحتياطي التلقائي المحلي (آخر 7 أيام) ====================
+const AUTO_SNAPSHOTS_KEY = 'camtech_auto_snapshots_v1';
+const LAST_EXT_BACKUP_KEY = 'camtech_last_external_backup_v1';
+const BACKUP_REMINDER_DISMISS_KEY = 'camtech_backup_remind_dismiss_v1';
+
+function getAutoSnapshots() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(AUTO_SNAPSHOTS_KEY) || '[]');
+    return Array.isArray(arr) ? arr : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function runDailyAutoSnapshot(force = false) {
+  if (!APP || !APP.db) return false;
+  const today = new Date().toISOString().slice(0, 10);
+  let snaps = getAutoSnapshots();
+  const existingIdx = snaps.findIndex(s => s.date === today);
+  if (!force && existingIdx !== -1) {
+    // Update today's snapshot at most once every 30 minutes
+    const lastMs = Date.parse(snaps[existingIdx].savedAt || '') || 0;
+    if (Date.now() - lastMs < 30 * 60 * 1000) return false;
+  }
+  const entry = {
+    date: today,
+    savedAt: new Date().toISOString(),
+    invoicesCount: (APP.db.invoices || []).length,
+    itemsCount: (APP.db.items || []).length,
+    data: APP.db
+  };
+  if (existingIdx !== -1) snaps[existingIdx] = entry;
+  else snaps.unshift(entry);
+  snaps = snaps.slice(0, 365);
+  while (snaps.length > 0) {
+    try {
+      localStorage.setItem(AUTO_SNAPSHOTS_KEY, JSON.stringify(snaps));
+      return true;
+    } catch (_) {
+      snaps.pop();
+    }
+  }
+  return false;
+}
+
+function restoreAutoSnapshot(dateStr) {
+  const snaps = getAutoSnapshots();
+  const snap = snaps.find(s => s.date === dateStr);
+  if (!snap || !snap.data) return showToast('النسخة غير متوفرة', 'error');
+  openModal('استرجاع نسخة تلقائية', `هل تريد استرجاع نسخة يوم <strong>${esc(dateStr)}</strong>؟<br><span class="text-xs text-muted">سيتم استبدال البيانات الحالية بهذه النسخة.</span>`, () => {
+    APP.db = JSON.parse(JSON.stringify(snap.data));
+    normalizeDbStructure();
+    saveDb(true);
+    closeModal();
+    refreshCurrentView();
+    showToast('تم استرجاع نسخة يوم ' + dateStr + ' بنجاح', 'success');
+  }, 'استرجاع النسخة', 'btn-primary');
+}
+
+function markExternalBackupDone() {
+  localStorage.setItem(LAST_EXT_BACKUP_KEY, String(Date.now()));
+  const el = document.getElementById('camtech-backup-reminder');
+  if (el) el.remove();
+}
+
+function checkBackupReminder() {
+  if (!APP || !APP.db) return;
+  const hasData = (APP.db.invoices || []).length > 0 || (APP.db.items || []).length > 0 || (APP.db.projects || []).length > 0;
+  if (!hasData) return;
+  const lastBackup = Number(localStorage.getItem(LAST_EXT_BACKUP_KEY) || 0);
+  const lastDismiss = Number(localStorage.getItem(BACKUP_REMINDER_DISMISS_KEY) || 0);
+  const now = Date.now();
+  if (now - lastBackup < 24 * 60 * 60 * 1000) return;
+  if (now - lastDismiss < 12 * 60 * 60 * 1000) return;
+  if (document.getElementById('camtech-backup-reminder')) return;
+
+  const bar = document.createElement('div');
+  bar.id = 'camtech-backup-reminder';
+  bar.style.cssText = 'position:fixed;bottom:52px;left:12px;z-index:9989;background:rgba(15,23,42,0.95);color:#f8fafc;border:1px solid rgba(16,185,129,0.5);border-radius:12px;padding:8px 12px;font-size:12px;display:flex;align-items:center;gap:8px;box-shadow:0 8px 24px rgba(0,0,0,0.35);direction:rtl;max-width:calc(100vw - 24px);flex-wrap:wrap;';
+  bar.innerHTML = `
+    <span>يفضل حفظ نسخة احتياطية اليوم</span>
+    <button type="button" onclick="markExternalBackupDone(); if(window.SyncEngine) SyncEngine.shareBackupFile();" style="background:#10b981;color:#fff;border:none;border-radius:8px;padding:4px 10px;font-size:11px;font-weight:700;cursor:pointer;">إرسال لواتساب</button>
+    <button type="button" onclick="if(typeof exportDbJson==='function') exportDbJson();" style="background:#2563eb;color:#fff;border:none;border-radius:8px;padding:4px 10px;font-size:11px;font-weight:700;cursor:pointer;">تنزيل ملف</button>
+    <button type="button" onclick="localStorage.setItem('${BACKUP_REMINDER_DISMISS_KEY}', String(Date.now())); document.getElementById('camtech-backup-reminder').remove();" style="background:transparent;color:#94a3b8;border:none;font-size:14px;cursor:pointer;padding:0 4px;">✕</button>
+  `;
+  document.body.appendChild(bar);
+}
+
+
+// ==================== النسخ التلقائي إلى Gmail العميل عند كل حركة ====================
+const GOOGLE_OAUTH_CLIENT_ID = '1031921592253-rs175eu9fbqa2a49j77vh90e1i7j9oju.apps.googleusercontent.com';
+const GMAIL_EMAIL_KEY = 'camtech_gmail_oauth_email_v1';
+const GMAIL_PENDING_KEY = 'camtech_gmail_pending_v1';
+const GMAIL_LAST_SENT_KEY = 'camtech_gmail_last_sent_v1';
+let gmailAccessToken = '';
+let gmailTokenExpiry = 0;
+let gmailDebounceTimer = null;
+let gmailSending = false;
+
+function getGoogleClientId() {
+  return (GOOGLE_OAUTH_CLIENT_ID || localStorage.getItem('camtech_google_client_id_v1') || '').trim();
+}
+
+function connectClientGmail(silent = false) {
+  const clientId = getGoogleClientId();
+  if (!clientId) {
+    if (!silent) showToast('يرجى إضافة Google Client ID أولاً في الإعدادات لتفعيل ربط Gmail', 'error');
+    return;
+  }
+  if (!window.google || !google.accounts || !google.accounts.oauth2) {
+    if (!silent) showToast('خدمة Google غير محملة (تأكد من الاتصال بالإنترنت)', 'error');
+    return;
+  }
+  const tokenClient = google.accounts.oauth2.initTokenClient({
+    client_id: clientId,
+    scope: 'https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/userinfo.email',
+    prompt: silent ? '' : 'consent',
+    callback: async (resp) => {
+      if (!resp || resp.error || !resp.access_token) {
+        if (!silent) showToast('تعذر ربط حساب Gmail', 'error');
+        return;
+      }
+      gmailAccessToken = resp.access_token;
+      gmailTokenExpiry = Date.now() + ((Number(resp.expires_in) || 3500) * 1000);
+      try {
+        const uRes = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
+          headers: { Authorization: 'Bearer ' + gmailAccessToken }
+        });
+        if (uRes.ok) {
+          const u = await uRes.json();
+          if (u && u.email) localStorage.setItem(GMAIL_EMAIL_KEY, u.email);
+        }
+      } catch (_) {}
+      if (!silent) {
+        showToast('تم ربط حساب Gmail بنجاح للنسخ التلقائي!', 'success');
+        if (typeof refreshCurrentView === 'function') refreshCurrentView();
+      }
+      if (localStorage.getItem(GMAIL_PENDING_KEY) === '1') {
+        flushGmailAutoBackup();
+      }
+    }
+  });
+  tokenClient.requestAccessToken();
+}
+
+function disconnectClientGmail() {
+  gmailAccessToken = '';
+  gmailTokenExpiry = 0;
+  localStorage.removeItem(GMAIL_EMAIL_KEY);
+  localStorage.removeItem(GMAIL_PENDING_KEY);
+  showToast('تم فصل حساب Gmail', 'info');
+  if (typeof refreshCurrentView === 'function') refreshCurrentView();
+}
+
+function utf8ToBase64(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+function utf8ToBase64Url(str) {
+  return utf8ToBase64(str).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function flushGmailAutoBackup(manual = false) {
+  if (gmailSending) return;
+  const email = localStorage.getItem(GMAIL_EMAIL_KEY);
+  if (!email) return;
+  if (!navigator.onLine) {
+    localStorage.setItem(GMAIL_PENDING_KEY, '1');
+    return;
+  }
+  if (!gmailAccessToken || Date.now() >= gmailTokenExpiry - 60000) {
+    localStorage.setItem(GMAIL_PENDING_KEY, '1');
+    connectClientGmail(true);
+    return;
+  }
+  gmailSending = true;
+  try {
+    const today = new Date().toISOString().slice(0, 10);
+    const filename = `camtech_backup_${today}.json`;
+    const jsonB64 = utf8ToBase64(JSON.stringify(APP.db, null, 2));
+    const boundary = 'camtech_boundary_' + Date.now();
+    const subject = '=?UTF-8?B?' + utf8ToBase64(`نسخة احتياطية تلقائية - CamTech (${today})`) + '?=';
+    const summaryText = `نسخة احتياطية تلقائية من برنامج CamTech\nالتاريخ: ${new Date().toLocaleString('ar-EG')}\nالأصناف: ${(APP.db.items || []).length}\nالفواتير: ${(APP.db.invoices || []).length}`;
+
+    const mime = [
+      `To: ${email}`,
+      `Subject: ${subject}`,
+      'MIME-Version: 1.0',
+      `Content-Type: multipart/mixed; boundary="${boundary}"`,
+      '',
+      `--${boundary}`,
+      'Content-Type: text/plain; charset="UTF-8"',
+      'Content-Transfer-Encoding: base64',
+      '',
+      utf8ToBase64(summaryText),
+      '',
+      `--${boundary}`,
+      `Content-Type: application/json; name="${filename}"`,
+      `Content-Disposition: attachment; filename="${filename}"`,
+      'Content-Transfer-Encoding: base64',
+      '',
+      jsonB64,
+      `--${boundary}--`
+    ].join('\r\n');
+
+    const res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + gmailAccessToken,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ raw: utf8ToBase64Url(mime) })
+    });
+    if (res.ok) {
+      localStorage.removeItem(GMAIL_PENDING_KEY);
+      localStorage.setItem(GMAIL_LAST_SENT_KEY, new Date().toISOString());
+      if (typeof markExternalBackupDone === 'function') markExternalBackupDone();
+      if (manual) showToast('تم إرسال النسخة الاحتياطية إلى Gmail بنجاح', 'success');
+    } else {
+      localStorage.setItem(GMAIL_PENDING_KEY, '1');
+      if (res.status === 401) gmailAccessToken = '';
+      if (manual) showToast('يرجى الضغط على ربط Gmail لتجديد الجلسة', 'error');
+    }
+  } catch (_) {
+    localStorage.setItem(GMAIL_PENDING_KEY, '1');
+  } finally {
+    gmailSending = false;
+  }
+}
+
+function queueGmailAutoBackup() {
+  if (!localStorage.getItem(GMAIL_EMAIL_KEY)) return;
+  localStorage.setItem(GMAIL_PENDING_KEY, '1');
+  if (gmailDebounceTimer) clearTimeout(gmailDebounceTimer);
+  gmailDebounceTimer = setTimeout(() => {
+    if (navigator.onLine) flushGmailAutoBackup(false);
+  }, 15000);
+}
+
+window.addEventListener('online', () => {
+  if (localStorage.getItem(GMAIL_PENDING_KEY) === '1') {
+    setTimeout(() => flushGmailAutoBackup(false), 3000);
+  }
+});
