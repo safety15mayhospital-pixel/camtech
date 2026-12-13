@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>CamTech | إدارة محل الكمبيوتر وكاميرات المراقبة والأنظمة الأمنية والتيار الخفيف</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+  <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
+  <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png">
+  <meta name="theme-color" content="#0E1622">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="CamTech">
+  <script>try{if(localStorage.getItem('secutech_theme')==='light')document.documentElement.classList.remove('dark');}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="enhancements.css">
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar Backdrop (mobile) -->
+    <div id="sidebar-backdrop" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,0.55);z-index:35;" onclick="toggleSidebar(false)"></div>
+
+    <!-- Sidebar -->
+    <aside id="app-sidebar" class="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-logo" data-icon="shield" data-size="22"></div>
+        <div style="min-width:0;flex:1;">
+          <div id="brand-company-name" class="font-black text-sm" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">CamTech</div>
+          <div class="text-xs text-muted">كمبيوتر • كاميرات • تيار خفيف</div>
+        </div>
+        <button class="mobile-only btn btn-ghost btn-sm" onclick="toggleSidebar(false)" aria-label="إغلاق القائمة"><span data-icon="close" data-size="16"></span></button>
+      </div>
+
+      <nav id="sidebar-nav" class="sidebar-nav"></nav>
+
+      <div style="padding:10px 12px;border-top:1px solid var(--border-soft);display:flex;align-items:center;justify-content:space-between;gap:8px;">
+        <div>
+          <div id="active-user-label" class="text-xs font-bold">المدير العام</div>
+          <div id="save-status-label" class="text-xs text-green">● جاهز ومزامن</div>
+        </div>
+        <button class="btn btn-ghost btn-sm" onclick="openSwitchUserModal()" title="تبديل المستخدم"><span data-icon="user" data-size="16"></span></button>
+      </div>
+    </aside>
+
+    <!-- Main Area -->
+    <div class="main-area">
+      <header class="topbar">
+        <div class="flex items-center gap-2">
+          <button class="mobile-only btn btn-ghost btn-sm" onclick="toggleSidebar(true)" aria-label="فتح القائمة"><span data-icon="menu" data-size="18"></span></button>
+          <div>
+            <h1 id="page-title" class="font-black text-base">لوحة التحكم</h1>
+            <div id="page-subtitle" class="text-xs text-muted">نظرة شاملة على المبيعات والمشاريع والصيانة</div>
+          </div>
+        </div>
+
+        <div class="topbar-search">
+          <span class="topbar-search-icon" data-icon="search" data-size="15"></span>
+          <input id="global-search-input" type="text" placeholder="بحث شامل: صنف، باركود، سيريال، عميل، فاتورة، مشروع... (F2)" oninput="handleGlobalSearch(this.value)" onfocus="handleGlobalSearch(this.value)">
+          <div id="global-search-results" class="search-dropdown hidden"></div>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <button id="topbar-sync-pill" class="btn btn-ghost btn-sm text-xs" onclick="if(window.SyncEngine) SyncEngine.syncAll({ silent: false })" title="حالة المزامنة والإنترنت — اضغط للمزامنة الآن">
+            <span data-icon="sync" data-size="15"></span><span class="topbar-action-label">مزامنة</span>
+          </button>
+          <button id="topbar-quick-pos" class="btn btn-primary btn-sm" onclick="navigateTo('pos')" title="فاتورة سريعة">
+            <span data-icon="bolt" data-size="15"></span><span class="topbar-action-label">فاتورة سريعة</span>
+          </button>
+          <button id="topbar-quick-quote" class="btn btn-success btn-sm" onclick="navigateTo('quotations')" title="مقايسة جديدة">
+            <span data-icon="quotations" data-size="15"></span><span class="topbar-action-label">مقايسة جديدة</span>
+          </button>
+          <button id="theme-toggle-btn" class="btn btn-ghost btn-sm" onclick="toggleTheme()" title="تبديل المظهر"></button>
+        </div>
+      </header>
+
+      <main id="app-content" class="content-wrap"></main>
+    </div>
+  </div>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="mobile-bottom-nav">
+    <button class="mobile-nav-btn" data-nav="dashboard" onclick="navigateTo('dashboard')"><span data-icon="dashboard" data-size="18"></span><span>الرئيسية</span></button>
+    <button class="mobile-nav-btn" data-nav="pos" onclick="navigateTo('pos')"><span data-icon="pos" data-size="18"></span><span>البيع</span></button>
+    <button class="mobile-nav-btn" data-nav="projects" onclick="navigateTo('projects')"><span data-icon="projects" data-size="18"></span><span>التركيبات</span></button>
+    <button class="mobile-nav-btn" data-nav="maintenance" onclick="navigateTo('maintenance')"><span data-icon="maintenance" data-size="18"></span><span>الصيانة</span></button>
+    <button class="mobile-nav-btn" data-nav="inventory" onclick="navigateTo('inventory')"><span data-icon="inventory" data-size="18"></span><span>المخزن</span></button>
+  </nav>
+
+  <!-- Modal Container -->
+  <div id="modal-root" class="modal-backdrop hidden" onclick="if(event.target===this) closeModal()"></div>
+
+  <!-- Toast Container -->
+  <div id="toast-stack" class="toast-stack"></div>
+
+  <!-- Print Area -->
+  <div id="print-area"></div>
+
+  <script src="db-seed.js"></script>
+  <script src="sync-engine.js"></script>
+  <script src="licensing.js"></script>
+  <script src="icons.js"></script>
+  <script src="app.js"></script>
+  <script src="modules-sales.js"></script>
+  <script src="modules-projects.js"></script>
+  <script src="modules-inventory.js"></script>
+  <script src="modules-finance.js"></script>
+</body>
+</html>

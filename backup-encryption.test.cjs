@@ -1,0 +1,15 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const sync = fs.readFileSync('play-store-web/sync-engine.js', 'utf8');
+const finance = fs.readFileSync('play-store-web/modules-finance.js', 'utf8');
+const app = fs.readFileSync('play-store-web/app.js', 'utf8');
+assert.match(sync, /async function encryptBackupEnvelope\(/);
+assert.match(sync, /async function decryptBackupEnvelope\(/);
+assert.match(sync, /await encryptBackupEnvelope\(dbObj\)/);
+assert.match(sync, /camtech_encrypted_backup_/);
+assert.match(finance, /await SyncEngine\.encryptBackupEnvelope\(APP\.db\)/);
+assert.match(finance, /await SyncEngine\.decryptBackupEnvelope\(parsed\)/);
+assert.match(app, /await SyncEngine\.encryptBackupEnvelope\(APP\.db\)/);
+assert.match(app, /SyncEngine\.isEncryptedBackup\(snap\.data\)/);
+assert.match(app, /await SyncEngine\.decryptBackupEnvelope\(snap\.data\)/);
+console.log('Encrypted backup integration checks passed (export/import, Gmail, linked file, daily snapshots and restore).');

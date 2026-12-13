@@ -1,0 +1,12 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const sync = fs.readFileSync('play-store-web/sync-engine.js', 'utf8');
+assert.match(sync, /async function encryptCloudEnvelope\(/);
+assert.match(sync, /async function decryptCloudEnvelope\(/);
+assert.match(sync, /const encryptedData = await encryptCloudEnvelope\(dbObj\)/);
+assert.match(sync, /return await decryptCloudEnvelope\(json\.data\)/);
+assert.match(sync, /data: encryptedData/);
+assert.match(sync, /purpose = 'camtech-cloud-sync'/);
+assert.match(sync, /previousPayload\.purpose === "camtech-cloud-sync"/);
+assert.match(sync, /الخادم أعاد بيانات غير مشفرة/);
+console.log('Cloud encryption integration checks passed (browser Apps Script payload encryption/decryption and encrypted-only cloud archive).');

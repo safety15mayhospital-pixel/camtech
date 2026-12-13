@@ -1,0 +1,278 @@
+/* SecuTech ERP — تحسينات الشكل والأيقونات وسهولة التعامل (UX/UI) */
+
+body {
+  font-family: 'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif;
+}
+
+.svg-icon {
+  display: inline-block;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: transform 0.12s ease, background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.btn:active {
+  transform: scale(0.98);
+}
+
+.btn-whatsapp {
+  background: #16a34a;
+  color: #ffffff;
+  border: 1px solid #15803d;
+}
+.btn-whatsapp:hover {
+  background: #15803d;
+}
+
+/* تحسين القائمة الجانبية */
+.sidebar-brand .brand-logo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.2), rgba(16, 185, 129, 0.18));
+  color: #38bdf8;
+  border: 1px solid rgba(56, 189, 248, 0.3);
+}
+
+.nav-item {
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  border-right: 3px solid transparent;
+}
+
+.nav-item-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.nav-item.active {
+  border-right-color: var(--accent, #38bdf8);
+}
+
+/* تحسين بطاقات الكاشير (POS) */
+.pos-item-card {
+  transition: transform 0.12s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  cursor: pointer;
+}
+
+.pos-item-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent, #38bdf8);
+  box-shadow: 0 6px 16px rgba(2, 132, 199, 0.14);
+}
+
+.pos-item-card.out-stock {
+  opacity: 0.68;
+}
+
+/* تلميحات اختصارات الكيبورد */
+.kbd-hint {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  font-family: monospace;
+  line-height: 1.3;
+}
+
+/* لوحة PIN للموبايل وشاشات اللمس */
+.pin-pad-wrap {
+  max-width: 280px;
+  margin: 0 auto;
+}
+
+.pin-dots {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  margin: 12px 0 16px;
+}
+
+.pin-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  border: 2px solid var(--accent, #38bdf8);
+  background: transparent;
+  transition: background-color 0.15s ease, transform 0.15s ease;
+}
+
+.pin-dot.filled {
+  background: var(--accent, #38bdf8);
+  transform: scale(1.1);
+}
+
+.pin-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.pin-key {
+  padding: 12px;
+  font-size: 18px;
+  font-weight: 800;
+  border-radius: 10px;
+  background: var(--bg-elevated, rgba(255, 255, 255, 0.06));
+  border: 1px solid var(--border-soft, rgba(255, 255, 255, 0.1));
+  color: inherit;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.pin-key:hover {
+  background: rgba(56, 189, 248, 0.18);
+}
+
+/* حقول السيريال المتتابعة */
+.serial-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.serial-index-badge {
+  min-width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 800;
+  background: rgba(56, 189, 248, 0.14);
+  color: #38bdf8;
+}
+
+/* تحسين شريط الموبايل السفلي */
+.mobile-bottom-nav {
+  padding-bottom: max(6px, env(safe-area-inset-bottom));
+}
+
+.mobile-nav-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 54px;
+  min-height: 44px;
+  position: relative;
+}
+
+.mobile-nav-btn.active::before {
+  content: '';
+  position: absolute;
+  top: -6px;
+  width: 24px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--accent, #38bdf8);
+}
+
+/* استجابة أفضل للشريط العلوي والموبايل */
+@media (max-width: 1100px) {
+  .topbar-action-label {
+    display: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .content-wrap {
+    padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  }
+  .toast-stack {
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+    left: 12px;
+    right: 12px;
+    max-width: none;
+  }
+  .tabs-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    max-width: 100%;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .tabs-bar::-webkit-scrollbar {
+    display: none;
+  }
+  .tab-btn {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+}
+
+@media (max-width: 760px) {
+  input, select, textarea {
+    font-size: 16px;
+  }
+  .btn {
+    min-height: 38px;
+  }
+  .btn-sm {
+    min-height: 34px;
+    padding: 6px 10px;
+  }
+  .data-table input[type="number"],
+  .data-table input[type="text"] {
+    min-width: 64px;
+    font-size: 14px;
+    padding: 6px;
+  }
+}
+
+@media (max-width: 640px) {
+  #page-subtitle {
+    display: none;
+  }
+  #page-title {
+    font-size: 14.5px;
+  }
+  .pos-catalog-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    max-height: 46vh !important;
+    gap: 8px;
+  }
+  .project-mini-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+  .modal-backdrop {
+    padding: 8px;
+    align-items: flex-end;
+  }
+  .modal-box {
+    max-height: 92dvh;
+    border-radius: 16px 16px 10px 10px;
+  }
+  .modal-header {
+    padding: 12px 14px;
+  }
+  .modal-body {
+    padding: 12px 14px;
+  }
+  .modal-footer {
+    padding: 10px 14px;
+    flex-wrap: wrap;
+  }
+  .modal-footer .btn {
+    flex: 1 1 auto;
+  }
+  .card-pad {
+    padding: 12px;
+  }
+  .kbd-hint {
+    display: none;
+  }
+}
