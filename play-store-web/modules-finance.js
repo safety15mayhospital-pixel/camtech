@@ -439,7 +439,8 @@ APP.views.settings = function (el) {
               <div class="border-t pt-3 mt-3">
                 <label class="field-label">الفرع المحدد لمعاينة المزامنة</label>
                 <select id="camtech-sb-branch-select" class="w-full" onchange="window.camtechTenantSelectedBranchId=this.value"><option value="">اختر الفرع</option></select>
-                <button class="btn btn-success btn-sm mt-2" onclick="camtechTenantPreviewSync()">معاينة اختلافات بيانات هذا الفرع</button>
+                <div class="flex flex-wrap gap-2 mt-2"><button class="btn btn-success btn-sm" onclick="camtechTenantPreviewSync()">معاينة اختلافات بيانات هذا الفرع</button><button class="btn btn-primary btn-sm" onclick="camtechTenantRunSync()">تنفيذ المزامنة الآمنة</button></div>
+                <p class="text-xs text-muted mt-2">ترفع الإضافات، وتنزّل السجلات الجديدة، وتتعامل مع التعديلات وفق آخر خط أساس. تتوقف بالكامل عند أي تعارض غير محسوم. لا تستخدمها قبل مراجعة نسخة احتياطية.</p>
                 <div id="camtech-tenant-sync-preview" class="text-xs text-sub mt-2">المعاينة لا تغيّر أي بيانات.</div>
               </div>
             </div>
@@ -1307,6 +1308,50 @@ window.camtechTenantPreviewSync = async function () {
   } catch (error) {
     if (output) output.textContent = error.message || 'تعذرت معاينة المزامنة';
     camtechTenantSetStatus(error.message || 'تعذرت معاينة المزامنة', true);
+  }
+};
+window.camtechTenantRunSync = async function () {
+  const output = document.getElementById('camtech-tenant-sync-preview');
+  try {
+    const companyId = window.camtechTenantSelectedCompanyId;
+    const branchId = document.getElementById('camtech-sb-branch-select')?.value || window.camtechTenantSelectedBranchId;
+    if (!companyId || !branchId) throw new Error('اختر الشركة والفرع أولاً');
+    if (!window.APP || !APP.db) throw new Error('قاعدة البيانات المحلية غير جاهزة');
+    if (!window.CamTechTenantSync) throw new Error('محرك مزامنة الفروع غير محمل');
+    if (output) output.textContent = 'جاري فحص السجلات والتعارضات قبل تنفيذ أي تغيير...';
+    const result = await CamTechTenantSync.syncBranch(APP.db, companyId, branchId);
+    if (!result.ok) {
+      const examples = (result.conflicts || []).slice(0, 5).map(item => item.key + ': ' + item.reason).join(' | ');
+      const message = result.message || 'توجد تعارضات تمنع المزامنة.';
+      if (output) output.textContent = message + ' عدد التعارضات: ' + result.conflicts.length + (examples ? ' — ' + examples : '');
+      camtechTenantSetStatus(message, true);
+      showToast(message, 'error');
+      return;
+    }
+    if (result.databaseChanged) {
+      if (!window.SyncEngine || typeof SyncEngine.saveLocalDb !== 'function') {
+        throw new Error('محرك الحفظ المحلي غير متاح؛ لم نعتمد النسخة المنزّلة.');
+      }
+      await SyncEngine.saveLocalDb(result.database, false);
+      APP.db = result.database;
+      if (typeof refreshCurrentView === 'function') refreshCurrentView();
+    }
+    CamTechTenantSync.commitBaseline(companyId, branchId, result.baseline);
+    const s = result.stats;
+    const summary = 'تمت المزامنة الآمنة — رفع جديد: ' + s.uploadedNew +
+      '، تحديثات مرفوعة: ' + s.uploadedUpdates +
+      '، حذف مرفوع: ' + s.uploadedDeletes +
+      '، تنزيل جديد: ' + s.downloadedNew +
+      '، تحديثات منزّلة: ' + s.downloadedUpdates +
+      '، حذف سحابي مطبق: ' + s.appliedCloudDeletes +
+      '، سجلات متطابقة: ' + s.identical + '.';
+    if (output) output.textContent = summary;
+    camtechTenantSetStatus(summary, false);
+    showToast('اكتملت مزامنة بيانات الفرع', 'success');
+  } catch (error) {
+    if (output) output.textContent = error.message || 'فشلت المزامنة الآمنة';
+    camtechTenantSetStatus(error.message || 'فشلت المزامنة الآمنة', true);
+    showToast(error.message || 'فشلت المزامنة الآمنة', 'error');
   }
 };
 window.camtechTenantCreateBranch = async function () {
