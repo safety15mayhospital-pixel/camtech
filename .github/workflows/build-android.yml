@@ -58,11 +58,11 @@ jobs:
       - name: Validate build inputs
         shell: bash
         env:
-          APP_ID: ${{ inputs.app_id }}
-          APP_NAME: ${{ inputs.app_name }}
-          VERSION_NAME: ${{ inputs.version_name }}
-          VERSION_CODE: ${{ inputs.version_code }}
-          BUILD_TYPE: ${{ inputs.build_type }}
+          APP_ID: ${{ inputs.app_id || 'com.camtech.erp' }}
+          APP_NAME: ${{ inputs.app_name || 'CamTech' }}
+          VERSION_NAME: ${{ inputs.version_name || '1.0.2' }}
+          VERSION_CODE: ${{ inputs.version_code || '2' }}
+          BUILD_TYPE: ${{ inputs.build_type || 'debug-apk' }}
         run: |
           set -euo pipefail
           [[ "$APP_ID" =~ ^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$ ]] || { echo 'Invalid Android package ID'; exit 1; }
@@ -72,7 +72,7 @@ jobs:
           [[ "$BUILD_TYPE" == 'debug-apk' || "$BUILD_TYPE" == 'release-apk' || "$BUILD_TYPE" == 'release-aab' ]]
 
       - name: Require signing secrets for release
-        if: inputs.build_type != 'debug-apk'
+        if: ${{ (inputs.build_type || 'debug-apk') != 'debug-apk' }}
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -98,10 +98,10 @@ jobs:
       - name: Prepare Capacitor Android project
         shell: bash
         env:
-          APP_ID: ${{ inputs.app_id }}
-          APP_NAME: ${{ inputs.app_name }}
-          VERSION_NAME: ${{ inputs.version_name }}
-          VERSION_CODE: ${{ inputs.version_code }}
+          APP_ID: ${{ inputs.app_id || 'com.camtech.erp' }}
+          APP_NAME: ${{ inputs.app_name || 'CamTech' }}
+          VERSION_NAME: ${{ inputs.version_name || '1.0.2' }}
+          VERSION_CODE: ${{ inputs.version_code || '2' }}
           CAPACITOR_VERSION: ${{ env.CAPACITOR_VERSION }}
         run: |
           set -euo pipefail
@@ -178,7 +178,7 @@ jobs:
           NODE
 
       - name: Configure Android release signing
-        if: inputs.build_type != 'debug-apk'
+        if: ${{ (inputs.build_type || 'debug-apk') != 'debug-apk' }}
         shell: bash
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -211,11 +211,11 @@ jobs:
           GRADLE
 
       - name: Build debug APK
-        if: inputs.build_type == 'debug-apk'
+        if: ${{ (inputs.build_type || 'debug-apk') == 'debug-apk' }}
         run: cd cap-build/android && chmod +x gradlew && ./gradlew --no-daemon assembleDebug
 
       - name: Build signed release APK
-        if: inputs.build_type == 'release-apk'
+        if: ${{ inputs.build_type == 'release-apk' }}
         env:
           CAMTECH_KEYSTORE_PATH: ${{ runner.temp }}/camtech-release.jks
           CAMTECH_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -224,7 +224,7 @@ jobs:
         run: cd cap-build/android && chmod +x gradlew && ./gradlew --no-daemon assembleRelease
 
       - name: Build signed release AAB
-        if: inputs.build_type == 'release-aab'
+        if: ${{ inputs.build_type == 'release-aab' }}
         env:
           CAMTECH_KEYSTORE_PATH: ${{ runner.temp }}/camtech-release.jks
           CAMTECH_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -233,7 +233,7 @@ jobs:
         run: cd cap-build/android && chmod +x gradlew && ./gradlew --no-daemon bundleRelease
 
       - name: Verify release signature
-        if: inputs.build_type != 'debug-apk'
+        if: ${{ (inputs.build_type || 'debug-apk') != 'debug-apk' }}
         run: |
           set -euo pipefail
           APK='cap-build/android/app/build/outputs/apk/release/app-release.apk'
@@ -248,9 +248,9 @@ jobs:
       - name: Collect build outputs
         shell: bash
         env:
-          BUILD_TYPE: ${{ inputs.build_type }}
-          VERSION_NAME: ${{ inputs.version_name }}
-          VERSION_CODE: ${{ inputs.version_code }}
+          BUILD_TYPE: ${{ inputs.build_type || 'debug-apk' }}
+          VERSION_NAME: ${{ inputs.version_name || '1.0.2' }}
+          VERSION_CODE: ${{ inputs.version_code || '2' }}
         run: |
           set -euo pipefail
           mkdir -p dist
@@ -264,7 +264,7 @@ jobs:
       - name: Upload Android artifact
         uses: actions/upload-artifact@v4
         with:
-          name: CamTech-Android-${{ inputs.build_type }}-${{ inputs.version_name }}-${{ inputs.version_code }}
+          name: CamTech-Android-${{ inputs.build_type || 'debug-apk' }}-${{ inputs.version_name || '1.0.2' }}-${{ inputs.version_code || '2' }}
           path: dist/*
           if-no-files-found: error
           retention-days: 30
