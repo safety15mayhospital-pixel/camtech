@@ -50,7 +50,14 @@ vm.runInNewContext(source, sandbox);
 const sync = sandbox.window.CamTechTenantSync;
 
 (async () => {
-  // First sync uploads local-only data and downloads cloud-only data.
+  // A first-time same-ID mismatch is never silently overwritten.
+  remoteRows = [{ entity_type: 'items', record_id: 'SAME', payload: { id: 'SAME', name: 'Cloud' }, revision: 1, is_deleted: false }];
+  let result = await sync.syncBranch({ items: [{ id: 'SAME', name: 'Local' }] }, 'company-A', 'branch-A');
+  assert.equal(result.ok, false);
+  assert.equal(result.conflicts.length, 1);
+  assert.equal(writeCalls.length, 0);
+
+  // First sync requires explicit approval before uploading local-only data.
   let db = {
     items: [{ id: 'I-1', name: 'Local item' }],
     customers: [],
@@ -60,7 +67,11 @@ const sync = sandbox.window.CamTechTenantSync;
     entity_type: 'customers', record_id: 'C-1',
     payload: { id: 'C-1', name: 'Cloud customer' }, revision: 4, is_deleted: false
   }];
-  let result = await sync.syncBranch(db, 'company-A', 'branch-A');
+  result = await sync.syncBranch(db, 'company-A', 'branch-A');
+  assert.equal(result.ok, false);
+  assert.equal(result.requiresInitialAdoption, true);
+  assert.equal(result.initialUploadCount, 1);
+  result = await sync.syncBranch(db, 'company-A', 'branch-A', { allowInitialUpload: true });
   assert.equal(result.ok, true);
   assert.equal(result.stats.uploadedNew, 1);
   assert.equal(result.stats.downloadedNew, 1);
@@ -116,17 +127,18 @@ const sync = sandbox.window.CamTechTenantSync;
   assert.equal(result.ok, true);
   assert.equal(result.stats.uploadedDeletes, 1);
   assert.equal(remoteRows.find(x => x.record_id === 'I-1').is_deleted, true);
+  sync.commitBaseline('company-A', 'branch-A', result.baseline);
 
-  // A cloud tombstone removes an unchanged local record.
+  // A cloud tombstone removes an unchanged local record in the bound branch.
   const z = { id: 'I-Z', name: 'Delete me' };
   remoteRows.push({ entity_type: 'items', record_id: 'I-Z', payload: z, revision: 1, is_deleted: false });
   let dbZ = { items: [z] };
-  result = await sync.syncBranch(dbZ, 'company-A', 'branch-Z');
+  result = await sync.syncBranch(dbZ, 'company-A', 'branch-A');
   assert.equal(result.ok, true);
-  sync.commitBaseline('company-A', 'branch-Z', result.baseline);
+  sync.commitBaseline('company-A', 'branch-A', result.baseline);
   remoteRows.find(x => x.record_id === 'I-Z').is_deleted = true;
   remoteRows.find(x => x.record_id === 'I-Z').revision = 2;
-  result = await sync.syncBranch(dbZ, 'company-A', 'branch-Z');
+  result = await sync.syncBranch(dbZ, 'company-A', 'branch-A');
   assert.equal(result.ok, true);
   assert.equal(result.stats.appliedCloudDeletes, 1);
   assert.equal(result.database.items.length, 0);
@@ -138,17 +150,14 @@ const sync = sandbox.window.CamTechTenantSync;
   const validRows = remoteRows;
   remoteRows = [{ entity_type: 'items', record_id: 'BAD', payload: null, revision: 1, is_deleted: false }];
   const countBeforeMalformed = writeCalls.length;
-  await assert.rejects(() => sync.syncBranch({ items: [{ id: 'LOCAL' }] }, 'company-A', 'branch-M'), /غير صالح/);
+  await assert.rejects(() => sync.syncBranch({ items: [{ id: 'LOCAL' }] }, 'company-A', 'branch-A'), /غير صالح/);
   assert.equal(writeCalls.length, countBeforeMalformed);
   remoteRows = validRows;
 
-  // A first-time same-ID mismatch is never silently overwritten.
-  remoteRows = [{ entity_type: 'items', record_id: 'SAME', payload: { id: 'SAME', name: 'Cloud' }, revision: 1, is_deleted: false }];
-  result = await sync.syncBranch({ items: [{ id: 'SAME', name: 'Local' }] }, 'company-A', 'branch-new');
-  assert.equal(result.ok, false);
-  assert.equal(result.conflicts.length, 1);
+  // A bound installation cannot be redirected to another company or branch.
+  await assert.rejects(() => sync.syncBranch({ items: [] }, 'company-B', 'branch-B'), /مرتبط/);
 
-  console.log('PASS tenant sync: upload, download, three-way updates, conflict stop, tombstones, RLS gate, malformed rows');
+  console.log('PASS tenant sync: adoption approval, tenant binding, upload/download, three-way updates, conflict stop, tombstones, RLS gate, malformed rows');
 })().catch(error => {
   console.error(error);
   process.exitCode = 1;
