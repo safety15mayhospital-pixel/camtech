@@ -121,6 +121,9 @@ window.CamTechTenantSync = (function () {
       if (!binding && Object.keys(baseline.records).length) {
         throw new Error('يوجد خط أساس سابق دون ارتباط جهاز موثوق؛ أوقفنا المزامنة لمنع خلط الشركات والفروع.');
       }
+      const sourceSnapshot = cloneDatabase(database);
+      const sourceSnapshotJson = stableJson(sourceSnapshot);
+      const sourceHash = await hashRecord(sourceSnapshot);
       const remoteRows = await tenant.listBusinessRecords(companyId, branchId);
       const localByKey = new Map();
       const remoteByKey = new Map();
