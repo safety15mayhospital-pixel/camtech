@@ -39,9 +39,25 @@ window.SyncEngine = (function () {
     return 'متصفح';
   }
 
+  function createDeviceFingerprint() {
+    try {
+      if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+        return 'camtech-' + window.crypto.randomUUID();
+      }
+      if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+        const bytes = new Uint8Array(24);
+        window.crypto.getRandomValues(bytes);
+        return 'camtech-' + Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+      }
+    } catch (_) {}
+    // Compatibility fallback only; this is an installation ID, not hardware attestation.
+    return 'camtech-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+  }
+
   function defaultMeta() {
     return {
       deviceId: 'DEV-' + Math.random().toString(36).slice(2, 10).toUpperCase(),
+      deviceFingerprint: createDeviceFingerprint(),
       deviceLabel: detectDeviceLabel(),
       dirtyServer: false,
       dirtyCloud: false,
@@ -72,6 +88,8 @@ window.SyncEngine = (function () {
       const raw = localStorage.getItem(LS_META_KEY);
       if (raw) {
         memMeta = Object.assign(defaultMeta(), JSON.parse(raw));
+        if (!memMeta.deviceFingerprint) memMeta.deviceFingerprint = createDeviceFingerprint();
+        try { localStorage.setItem(LS_META_KEY, JSON.stringify(memMeta)); } catch (_) {}
         return { ...memMeta };
       }
     } catch (_) {}
@@ -1047,6 +1065,7 @@ function doPost(e) {
 
   return {
     getMeta,
+    getDeviceFingerprint: () => getMeta().deviceFingerprint,
     saveMeta,
     getSyncLog,
     addSyncLog,
