@@ -94,6 +94,12 @@ window.CamTechTenantSync = (function () {
     return JSON.parse(JSON.stringify(database));
   }
 
+  function assertSourceUnchanged(sourceSnapshotJson) {
+    if (window.APP && window.APP.db && stableJson(window.APP.db) !== sourceSnapshotJson) {
+      throw new Error('تم تعديل قاعدة البيانات المحلية أثناء المزامنة؛ أوقفنا العملية. أعد المعاينة ثم المزامنة.');
+    }
+  }
+
   async function syncBranch(database, companyId, branchId, options = {}) {
     if (inFlight) throw new Error('توجد مزامنة أخرى قيد التنفيذ على هذا الجهاز.');
     if (!database || typeof database !== 'object' || Array.isArray(database)) {
@@ -132,7 +138,7 @@ window.CamTechTenantSync = (function () {
       };
 
       for (const type of TYPES) {
-        const rows = database[type] == null ? [] : database[type];
+        const rows = sourceSnapshot[type] == null ? [] : sourceSnapshot[type];
         if (!Array.isArray(rows)) throw new Error('مجموعة البيانات المحلية غير صالحة: ' + type);
         for (const record of rows) {
           if (!record || typeof record !== 'object' || Array.isArray(record) ||
@@ -263,9 +269,10 @@ window.CamTechTenantSync = (function () {
         applyCloudDeletes: planRemove.length
       };
       if (options.dryRun === true) {
+        assertSourceUnchanged(sourceSnapshotJson);
         return {
           ok: true, preview: true, requiresInitialAdoption: initialUploadCount > 0,
-          initialUploadCount, planned, stats, conflicts: []
+          initialUploadCount, planned, stats, conflicts: [], sourceHash
         };
       }
       if (initialUploadCount > 0 && options.allowInitialUpload !== true) {
@@ -280,6 +287,7 @@ window.CamTechTenantSync = (function () {
       // If a network error interrupts this loop, retry is safe: successful writes
       // are discovered as identical on the next pass, and revision checks stop races.
       for (const item of planPush) {
+        assertSourceUnchanged(sourceSnapshotJson);
         const result = await tenant.upsertBusinessRecord(
           companyId, branchId, item.type, item.payload,
           item.expectedRevision, item.isDeleted
@@ -290,12 +298,17 @@ window.CamTechTenantSync = (function () {
         }
         const hash = await hashRecord(item.payload);
         pendingRecords[item.key] = { revision, hash, isDeleted: item.isDeleted };
+        // Persist each successful remote write's baseline immediately. If the
+        // connection drops mid-batch or local data changes, retry can safely
+        // continue without treating already-written records as unknown conflicts.
+        commitBaseline(companyId, branchId, { version: 1, records: Object.assign({}, pendingRecords) });
         if (item.kind === 'new') stats.uploadedNew++;
         else if (item.kind === 'delete') stats.uploadedDeletes++;
         else stats.uploadedUpdates++;
       }
 
-      const nextDatabase = cloneDatabase(database);
+      assertSourceUnchanged(sourceSnapshotJson);
+      const nextDatabase = cloneDatabase(sourceSnapshot);
       for (const item of planPull) {
         if (!Array.isArray(nextDatabase[item.type])) nextDatabase[item.type] = [];
         const index = nextDatabase[item.type].findIndex(row => row && String(row.id) === item.id);
@@ -317,12 +330,13 @@ window.CamTechTenantSync = (function () {
         databaseChanged: planPull.length > 0 || planRemove.length > 0,
         baseline: { version: 1, records: pendingRecords },
         stats,
-        conflicts: []
+        conflicts: [],
+        sourceHash
       };
     } finally {
       inFlight = false;
     }
   }
 
-  return Object.freeze({ syncBranch, commitBaseline, stableJson });
+  return Object.freeze({ syncBranch, commitBaseline, stableJson, hashDatabase: hashRecord });
 })();
