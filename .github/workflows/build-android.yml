@@ -1,4 +1,4 @@
-﻿name: Build Android App (Capacitor)
+name: Build Android App (Capacitor)
 
 on:
   workflow_dispatch:
@@ -46,17 +46,22 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Extract release source archive
+        run: |
+          unzip -q CamTech-V8-Phase8-Android-Release-Preparation.zip -d release-source
+          test -d release-source/camtech-main/play-store-web
+
       - name: Prepare Capacitor workspace
         run: |
           mkdir -p cap-build/www
-          cp -r play-store-web/* cap-build/www/
+          cp -r release-source/camtech-main/play-store-web/. cap-build/www/
           cd cap-build
           npm init -y
           npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
           npx cap init "${{ inputs.app_name }}" "${{ inputs.app_id }}" --web-dir www
           npx cap add android
 
-      - name: Configure icons, RTL support, and version
+      - name: Configure icons and version
         run: |
           cd cap-build
           for dir in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
@@ -80,17 +85,6 @@ jobs:
           fi
           cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/CamTech.apk
 
-      - name: Sign AAB (if keystore secrets are configured)
-        if: false
-        run: |
-          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > cap-build/release.jks
-          jarsigner -verbose -sigalg SHA256withRSA -digestalg SHA-256 \
-            -keystore cap-build/release.jks \
-            -storepass "${{ secrets.KEYSTORE_PASSWORD }}" \
-            -keypass "${{ secrets.KEY_PASSWORD }}" \
-            cap-build/android/app/build/outputs/bundle/release/app-release.aab \
-            "${{ secrets.KEY_ALIAS }}"
-
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -99,4 +93,3 @@ jobs:
             cap-build/android/app/build/outputs/apk/debug/CamTech.apk
             cap-build/android/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: ignore
-
