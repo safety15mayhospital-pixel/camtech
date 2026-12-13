@@ -147,6 +147,38 @@ window.CamTechTenant = (function () {
     if (error) throw error;
   }
 
+  async function listBusinessRecords(companyId, branchId, entityType, updatedAfter) {
+    if (!companyId || !branchId) throw new Error('معرّف الشركة والفرع مطلوبان');
+    const c = await getClient();
+    let query = c.from('camtech_business_records')
+      .select('company_id,branch_id,entity_type,record_id,payload,revision,is_deleted,created_at,updated_at')
+      .eq('company_id', companyId).eq('branch_id', branchId)
+      .order('updated_at', { ascending: true });
+    if (entityType) query = query.eq('entity_type', String(entityType));
+    if (updatedAfter) query = query.gt('updated_at', String(updatedAfter));
+    const { data, error } = await query;
+    if (error) throw error;
+    return data || [];
+  }
+
+  async function upsertBusinessRecord(companyId, branchId, entityType, record, expectedRevision = 0, isDeleted = false) {
+    if (!companyId || !branchId || !entityType || !record || typeof record !== 'object' || !record.id) {
+      throw new Error('بيانات الشركة والفرع ونوع السجل ومعرّف السجل مطلوبة');
+    }
+    const c = await getClient();
+    const { data, error } = await c.rpc('camtech_upsert_business_record', {
+      p_company_id: companyId,
+      p_branch_id: branchId,
+      p_entity_type: String(entityType),
+      p_record_id: String(record.id),
+      p_payload: record,
+      p_expected_revision: Number(expectedRevision) || 0,
+      p_is_deleted: Boolean(isDeleted)
+    });
+    if (error) throw error;
+    return Array.isArray(data) ? data[0] : data;
+  }
+
   async function isBranchMember(companyId, branchId) {
     if (!companyId || !branchId) return false;
     const c = await getClient();
