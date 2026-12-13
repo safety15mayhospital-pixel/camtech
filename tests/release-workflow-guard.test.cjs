@@ -10,8 +10,8 @@ const android = fs.readFileSync(path.join(root, '.github/workflows/build-android
 
 assert.match(windows, /workflow_dispatch:[\s\S]*?publish_release:[\s\S]*?default: false/);
 assert.match(windows, /Refuse to overwrite an existing release tag/);
-assert.match(windows, /GITHUB_REF -ne 'refs\\/heads\\/main'/);
-assert.match(windows, /github\\.ref == 'refs\\/heads\\/main'/);
+assert.ok(windows.includes("GITHUB_REF -ne 'refs/heads/main'"));
+assert.ok(windows.includes("github.ref == 'refs/heads/main'"));
 assert.match(windows, /github\.event_name == 'workflow_dispatch' && inputs\.publish_release == true/);
 assert.match(windows, /overwrite_files:\s*false/);
 assert.match(windows, /target_commitish:\s*\$\{\{\s*github\.sha\s*\}\}/);
@@ -19,7 +19,7 @@ assert.doesNotMatch(windows, /overwrite_files:\s*true/);
 
 assert.match(android, /secrets\.ANDROID_STORE_PASSWORD/);
 assert.doesNotMatch(android, /ANDROID_KEYSTORE_PASSWORD/);
-assert.match(android, /default: '1\\.0\\.4'/);
-assert.match(android, /default: '4'/);
+assert.ok(android.includes("default: '1.0.4'"));
+assert.ok(android.includes("default: '4'"));
 
 console.log('PASS release workflow guards: manual publish opt-in, immutable tags/assets, consistent Android signing secret');
