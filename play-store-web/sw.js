@@ -1,4 +1,4 @@
-const CACHE_NAME = 'camtech-v8-phase9-secure-source';
+const CACHE_NAME = 'camtech-v8-phase15-tenant-sync';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -7,6 +7,8 @@ const STATIC_ASSETS = [
   '/enhancements.css',
   '/db-seed.js',
   '/sync-engine.js',
+  '/tenant-cloud.js',
+  '/tenant-sync.js',
   '/licensing.js',
   '/icons.js',
   '/app.js',
