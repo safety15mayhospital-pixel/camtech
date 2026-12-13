@@ -49,6 +49,9 @@ jobs:
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release == true }}
         shell: pwsh
         run: |
+          if ($env:GITHUB_REF -ne 'refs/heads/main') {
+            throw "Publishing is allowed only from the main branch."
+          }
           git fetch --force --tags
           $version = (Get-Content version.json | ConvertFrom-Json).version
           $tag = "v$version"
@@ -82,7 +85,7 @@ jobs:
           "version=$version" >> $env:GITHUB_OUTPUT
 
       - name: Publish Windows installer and updater metadata
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release == true }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release == true && github.ref == 'refs/heads/main' }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.desktop_version.outputs.version }}
