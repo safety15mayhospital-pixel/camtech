@@ -206,3 +206,10 @@
 - تم تحديث Workflow Android الافتراضي إلى 1.0.4 / 4، وجعل بناء PR يقرأ الإصدار الموحد من version.json ويطبقه على Gradle واسم Artifact.
 - تم تشديد حماية Windows بحيث لا يسمح بنشر Release إلا عند تشغيل يدوي من refs/heads/main مع publish_release=true، ويرفض الوسم الموجود ولا يستبدل أصول الإصدار.
 - لم يتم إنشاء tag v1.0.4 أو Release أو تغيير main. النسخة الحالية المنشورة تظل v1.0.3 حتى اكتمال المراجعة والاختبار الحي.
+
+### نتائج البناء والتحقق لمرشح 1.0.4
+
+- تشغيل CI رقم 49177016300: نجحت جميع الاختبارات 16/16 على مصدر مرشح 1.0.4.
+- تشغيل بناء المنصتين رقم 49176983680: نجح بناء Windows Installer وAndroid Debug APK، ورفع Artifact باسم CamTech-PR-Windows-Installer-1.0.4 وCamTech-PR-Android-Debug-1.0.4-4.
+- ملفات البناء تجريبية داخل GitHub Actions فقط؛ APK هو Debug وليس Release موقعاً بمفتاح Google Play. Windows Installer لم يُنشر في GitHub Releases.
+- التشغيل الأحدث رقم 49177160888 يعيد بناء المنصتين على آخر رأس للفرع، وهو قيد التنفيذ وقت كتابة هذا التحديث.
