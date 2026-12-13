@@ -1,0 +1,29 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const root = path.join(__dirname, '..');
+const web = path.join(root, 'play-store-web');
+const mirroredFiles = [
+  'index.html',
+  'app.js',
+  'sync-engine.js',
+  'db-seed.js',
+  'modules-finance.js',
+  'modules-inventory.js',
+  'modules-projects.js',
+  'modules-sales.js',
+  'styles.css',
+  'enhancements.css',
+  'manifest.json',
+  'icons.js',
+  'licensing.js'
+];
+
+for (const file of mirroredFiles) {
+  const canonical = fs.readFileSync(path.join(root, file), 'utf8');
+  const deployed = fs.readFileSync(path.join(web, file), 'utf8');
+  assert.equal(deployed, canonical, `play-store-web/${file} must match the canonical root source`);
+}
+console.log(`Source mirror checks passed (${mirroredFiles.length} files).`);
