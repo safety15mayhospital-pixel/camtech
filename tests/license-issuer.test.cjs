@@ -23,7 +23,7 @@ const vm = require('node:vm');
 
   const store = new Map();
   const localStorage = {getItem:k=>store.has(k)?store.get(k):null,setItem:(k,v)=>store.set(k,String(v)),removeItem:k=>store.delete(k)};
-  const source = fs.readFileSync('play-store-web/licensing.js','utf8').replace('CONFIGURE_PRODUCTION_ED25519_PUBLIC_KEY',spkiB64);
+  const source = fs.readFileSync('play-store-web/licensing.js','utf8').replace(/const PUBLIC_KEY_SPKI_B64 = '[^']*';/, `const PUBLIC_KEY_SPKI_B64 = '${spkiB64}';`);
   const context = {window:{crypto:crypto.webcrypto},crypto:crypto.webcrypto,localStorage,atob,btoa,TextEncoder,TextDecoder,Uint8Array,JSON,Date,Number,Error,Math};
   vm.runInNewContext(source, context);
   const verified = await context.window.CamTechLicensing.verifyCode(code, payload.deviceId);
