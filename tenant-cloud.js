@@ -1,0 +1,165 @@
+'use strict';
+
+/**
+ * CamTech tenant adapter.
+ * Optional Supabase Auth + company/branch metadata only.
+ * It deliberately does NOT sync business records or claim branch-level data isolation.
+ * Never put a service_role key in this browser module.
+ */
+window.CamTechTenant = (function () {
+  const CONFIG_KEY = 'camtech_supabase_public_config_v1';
+  const SDK_URL = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js';
+  let sdkPromise = null;
+  let client = null;
+
+  function readConfig() {
+    try {
+      const value = JSON.parse(localStorage.getItem(CONFIG_KEY) || 'null');
+      if (!value || typeof value.url !== 'string' || typeof value.anonKey !== 'string') return null;
+      return { url: value.url.trim().replace(/\/$/, ''), anonKey: value.anonKey.trim() };
+    } catch (_) { return null; }
+  }
+
+  function validateConfig(url, anonKey) {
+    let parsed;
+    try { parsed = new URL(String(url || '').trim()); } catch (_) { throw new Error('رابط Supabase غير صحيح'); }
+    if (parsed.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(parsed.hostname)) {
+      throw new Error('يجب استخدام رابط HTTPS لمشروع Supabase');
+    }
+    if (!String(anonKey || '').trim()) throw new Error('مفتاح anon / publishable مطلوب');
+    if (/service_role/i.test(String(anonKey))) throw new Error('ممنوع استخدام service_role داخل التطبيق');
+    return { url: parsed.origin, anonKey: String(anonKey).trim() };
+  }
+
+  function configure(url, anonKey) {
+    const config = validateConfig(url, anonKey);
+    localStorage.setItem(CONFIG_KEY, JSON.stringify(config));
+    client = null;
+    return { configured: true, url: config.url };
+  }
+
+  function clearConfig() {
+    localStorage.removeItem(CONFIG_KEY);
+    client = null;
+  }
+
+  function loadSdk() {
+    if (window.supabase && window.supabase.createClient) return Promise.resolve(window.supabase);
+    if (sdkPromise) return sdkPromise;
+    sdkPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = SDK_URL;
+      script.async = true;
+      script.onload = () => window.supabase && window.supabase.createClient
+        ? resolve(window.supabase) : reject(new Error('تعذر تحميل مكتبة Supabase'));
+      script.onerror = () => reject(new Error('تعذر الاتصال لتحميل مكتبة Supabase'));
+      document.head.appendChild(script);
+    }).catch(error => { sdkPromise = null; throw error; });
+    return sdkPromise;
+  }
+
+  async function getClient() {
+    if (client) return client;
+    const config = readConfig();
+    if (!config) throw new Error('لم يتم إعداد اتصال Supabase');
+    const sdk = await loadSdk();
+    client = sdk.createClient(config.url, config.anonKey, {
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+    });
+    return client;
+  }
+
+  async function signUp(email, password) {
+    const c = await getClient();
+    const { data, error } = await c.auth.signUp({ email: String(email || '').trim(), password: String(password || '') });
+    if (error) throw error;
+    return data;
+  }
+
+  async function signIn(email, password) {
+    const c = await getClient();
+    const { data, error } = await c.auth.signInWithPassword({ email: String(email || '').trim(), password: String(password || '') });
+    if (error) throw error;
+    return data;
+  }
+
+  async function signOut() {
+    const c = await getClient();
+    const { error } = await c.auth.signOut();
+    if (error) throw error;
+  }
+
+  async function getSession() {
+    const c = await getClient();
+    const { data, error } = await c.auth.getSession();
+    if (error) throw error;
+    return data.session;
+  }
+
+  async function listCompanies() {
+    const c = await getClient();
+    const { data, error } = await c.from('camtech_companies')
+      .select('id,name,created_at').order('created_at', { ascending: true });
+    if (error) throw error;
+    return data || [];
+  }
+
+  async function createCompany(name) {
+    const c = await getClient();
+    const { data, error } = await c.rpc('camtech_create_company', { p_name: String(name || '').trim() });
+    if (error) throw error;
+    return data;
+  }
+
+  async function listBranches(companyId) {
+    if (!companyId) throw new Error('معرّف الشركة مطلوب');
+    const c = await getClient();
+    const { data, error } = await c.from('camtech_branches')
+      .select('id,company_id,name,code,is_main,is_active')
+      .eq('company_id', companyId).order('is_main', { ascending: false }).order('name');
+    if (error) throw error;
+    return data || [];
+  }
+
+  async function createBranch(companyId, name, code) {
+    if (!companyId) throw new Error('معرّف الشركة مطلوب');
+    const c = await getClient();
+    const { data: authData, error: authError } = await c.auth.getUser();
+    if (authError) throw authError;
+    if (!authData.user) throw new Error('يجب تسجيل الدخول أولاً');
+    const { data, error } = await c.from('camtech_branches').insert({
+      company_id: companyId, name: String(name || '').trim(),
+      code: String(code || '').trim().toUpperCase(), created_by: authData.user.id
+    }).select('id,company_id,name,code,is_main,is_active').single();
+    if (error) throw error;
+    return data;
+  }
+
+  async function assignMemberToBranch(companyId, branchId, userId) {
+    if (!companyId || !branchId || !userId) throw new Error('بيانات الشركة والفرع والموظف مطلوبة');
+    const c = await getClient();
+    const { data: authData, error: authError } = await c.auth.getUser();
+    if (authError) throw authError;
+    if (!authData.user) throw new Error('يجب تسجيل الدخول أولاً');
+    const { error } = await c.from('camtech_member_branches').upsert({
+      company_id: companyId, branch_id: branchId, user_id: userId, assigned_by: authData.user.id
+    }, { onConflict: 'company_id,branch_id,user_id' });
+    if (error) throw error;
+  }
+
+  async function isBranchMember(companyId, branchId) {
+    if (!companyId || !branchId) return false;
+    const c = await getClient();
+    const { data, error } = await c.rpc('camtech_is_branch_member', {
+      p_company_id: companyId, p_branch_id: branchId
+    });
+    if (error) throw error;
+    return data === true;
+  }
+
+  return Object.freeze({
+    readConfig, configure, clearConfig, getClient, signUp, signIn, signOut,
+    getSession, listCompanies, createCompany, listBranches, createBranch,
+    assignMemberToBranch, isBranchMember
+  });
+})();
