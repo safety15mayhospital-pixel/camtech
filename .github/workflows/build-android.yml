@@ -36,6 +36,12 @@ on:
 jobs:
   build-android:
     runs-on: ubuntu-latest
+    env:
+      APP_ID: ${{ inputs.app_id || 'com.camtech.erp' }}
+      APP_NAME: ${{ inputs.app_name || 'CamTech' }}
+      VERSION_NAME: ${{ inputs.version_name || '1.0.0' }}
+      VERSION_CODE: ${{ inputs.version_code || '1' }}
+      BUILD_TARGET: ${{ inputs.build_target || 'apk' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -65,7 +71,7 @@ jobs:
           cd cap-build
           npm init -y
           npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
-          npx cap init "${{ inputs.app_name || 'CamTech' }}" "${{ inputs.app_id || 'com.camtech.erp' }}" --web-dir www
+          npx cap init "$APP_NAME" "$APP_ID" --web-dir www
           npx cap add android
 
       - name: Configure icons and version
@@ -77,15 +83,15 @@ jobs:
             cp www/icon-512.png "android/app/src/main/res/$dir/ic_launcher_round.png"
             cp www/icon-maskable-512.png "android/app/src/main/res/$dir/ic_launcher_foreground.png"
           done
-          sed -i 's/versionCode 1/versionCode ${{ inputs.version_code || 1 }}/' android/app/build.gradle
-          sed -i 's/versionName "1.0"/versionName "${{ inputs.version_name || '1.0.0' }}"/' android/app/build.gradle
+          sed -i "s/versionCode 1/versionCode $VERSION_CODE/" android/app/build.gradle
+          sed -i "s/versionName \"1.0\"/versionName \"$VERSION_NAME\"/" android/app/build.gradle
           npx cap sync android
 
       - name: Build Android APK (and AAB if selected)
         run: |
           cd cap-build/android
           chmod +x gradlew
-          if [ "${{ inputs.build_target || 'apk' }}" = "both" ]; then
+          if [ "$BUILD_TARGET" = "both" ]; then
             ./gradlew assembleDebug bundleRelease
           else
             ./gradlew assembleDebug
