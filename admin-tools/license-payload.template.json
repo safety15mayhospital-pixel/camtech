@@ -3,8 +3,8 @@
   "licenseId": "REPLACE_WITH_UNIQUE_LICENSE_ID",
   "companyId": "REPLACE_WITH_COMPANY_ID",
   "deviceId": "CT-XXXX-XXXX",
-  "plan": "annual",
+  "plan": "lifetime",
   "issuedAt": 1797163200000,
-  "expiresAt": 1828699200000,
-  "offlineGraceDays": 7
+  "expiresAt": 4102444800000,
+  "offlineGraceDays": 30
 }
