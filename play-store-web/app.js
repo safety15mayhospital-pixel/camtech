@@ -693,7 +693,7 @@ function recordTreasuryTx(type, accountId, amount, category, ref, note) {
 
 
 window.CAMTECH_APP_VERSION = '1.0.0';
-window.checkCamTechUpdate = async function () {
+window.checkCamTechUpdate = async function (silent = false) {
   const button = document.getElementById('camtech-update-btn');
   if (button) { button.disabled = true; button.textContent = 'فحص التحديث...'; }
   try {
@@ -702,7 +702,7 @@ window.checkCamTechUpdate = async function () {
       headers: { 'Accept': 'application/vnd.github+json' }
     });
     if (response.status === 404) {
-      showToast('لا يوجد إصدار تحديث منشور حتى الآن', 'info');
+      if (!silent) showToast('لا يوجد إصدار تحديث منشور حتى الآن', 'info');
       return;
     }
     if (!response.ok) throw new Error('تعذر الاتصال بخدمة التحديث');
@@ -719,7 +719,7 @@ window.checkCamTechUpdate = async function () {
       return false;
     })();
     if (!newer) {
-      showToast('تطبيقك محدث بالفعل — الإصدار ' + current, 'success');
+      if (!silent) showToast('تطبيقك محدث بالفعل — الإصدار ' + current, 'success');
       return;
     }
     const apk = (release.assets || []).find(asset => asset.name === 'CamTech.apk');
@@ -736,13 +736,14 @@ window.checkCamTechUpdate = async function () {
       <button class="btn btn-primary" onclick="window.open(${JSON.stringify(downloadUrl)}, '_blank', 'noopener'); closeModal();">تحميل التحديث</button>
     `);
   } catch (error) {
-    showToast(error.message || 'تعذر فحص التحديثات حالياً', 'error');
+    if (!silent) showToast(error.message || 'تعذر فحص التحديثات حالياً', 'error');
   } finally {
     if (button) { button.disabled = false; button.innerHTML = '<span data-icon="download" data-size="15"></span><span class="topbar-action-label">تحديث</span>'; if (window.hydrateStaticIcons) window.hydrateStaticIcons(); }
   }
 };
 
 window.addEventListener('DOMContentLoaded', initApp);
+window.addEventListener('load', () => setTimeout(() => window.checkCamTechUpdate(true), 6500));
 
 
 // ==================== نظام الفترة التجريبية (3 أيام) والتفعيل بكود الجهاز ====================
