@@ -446,7 +446,7 @@ APP.views.settings = function (el) {
           <div class="flex flex-wrap gap-2 mb-3">
             <button class="btn btn-success btn-sm" onclick="if(typeof markExternalBackupDone==='function') markExternalBackupDone(); if(window.SyncEngine) SyncEngine.shareBackupFile();">${icon('mail', 14)} إرسال نسخة لواتساب / Gmail</button>
             <button class="btn btn-primary btn-sm" onclick="exportDbJson()">تنزيل نسخة (JSON)</button>
-            <label class="btn btn-ghost btn-sm" style="cursor:pointer;">استيراد بيانات JSON / CSV<input type="file" accept=".json,.csv,application/json,text/csv" style="display:none;" onchange="importDbJson(event)"></label>
+            <label class="btn btn-ghost btn-sm" style="cursor:pointer;">استيراد من أي برنامج (Excel / CSV / JSON / XML)<input type="file" accept=".json,.csv,.xlsx,.xls,.xml,application/json,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/xml,application/xml" style="display:none;" onchange="importDbJson(event)"></label>
           </div>
           <div class="table-wrap" style="max-height:170px;overflow-y:auto;">
             <table class="data-table">
@@ -581,7 +581,7 @@ APP.views.settings = function (el) {
             <button class="btn btn-primary btn-sm" onclick="createServerBackupNow()">نسخة احتياطية على الكمبيوتر</button>
             <button class="btn btn-ghost btn-sm" onclick="if(window.SyncEngine) SyncEngine.linkLocalBackupFile()">ربط ملف حفظ تلقائي</button>
             <button class="btn btn-success btn-sm" onclick="exportDbJson()">تصدير ملف JSON</button>
-            <label class="btn btn-ghost btn-sm" style="cursor:pointer;">استيراد بيانات JSON / CSV<input type="file" accept=".json,.csv,application/json,text/csv" style="display:none;" onchange="importDbJson(event)"></label>
+            <label class="btn btn-ghost btn-sm" style="cursor:pointer;">استيراد من أي برنامج (Excel / CSV / JSON / XML)<input type="file" accept=".json,.csv,.xlsx,.xls,.xml,application/json,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/xml,application/xml" style="display:none;" onchange="importDbJson(event)"></label>
             <button class="btn btn-danger btn-sm" onclick="resetDemoDatabase()">تصفير لبيانات البداية</button>
           </div>
           <div id="server-backups-list" class="text-xs text-sub">جاري تحميل قائمة النسخ الاحتياطية...</div>
@@ -1028,6 +1028,17 @@ function mergeImportedRows(current, incoming) {
   }
   return { rows: result, added, updated };
 }
+function parseImportXml(text) {
+  const doc = new DOMParser().parseFromString(String(text), 'application/xml');
+  if (doc.querySelector('parsererror')) throw new Error('ملف XML غير صالح');
+  const nodes = [...doc.documentElement.children];
+  if (!nodes.length) throw new Error('ملف XML لا يحتوي على سجلات');
+  return nodes.map(node => {
+    const row = {};
+    [...node.children].forEach(child => { row[child.tagName] = child.textContent || ''; });
+    return row;
+  });
+}
 window.importDbJson = function (ev) {
   const input = ev && ev.target;
   const file = input && input.files && input.files[0];
@@ -1038,8 +1049,21 @@ window.importDbJson = function (ev) {
   reader.onload = async () => {
     try {
       let parsed;
+      const isExcel = /\.xlsx?$/i.test(file.name);
+      const isXml = /\.xml$/i.test(file.name);
       const isCsv = /\.csv$/i.test(file.name) || /text\/csv/i.test(file.type);
-      if (isCsv) {
+      if (isExcel) {
+        if (!window.XLSX) throw new Error('مكتبة Excel لم تُحمّل. تحقق من الإنترنت ثم أعد المحاولة.');
+        const workbook = XLSX.read(reader.result, { type: 'array', cellDates: true });
+        parsed = {};
+        for (const sheetName of workbook.SheetNames) {
+          const rows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { defval: '', raw: false });
+          if (rows.length) parsed[sheetName] = rows;
+        }
+        if (!Object.keys(parsed).length) throw new Error('ملف Excel لا يحتوي على صفوف بيانات');
+      } else if (isXml) {
+        parsed = { data: parseImportXml(reader.result) };
+      } else if (isCsv) {
         const rows = parseImportCsv(reader.result);
         const headerText = Object.keys(rows[0] || {}).join(' ') + ' ' + file.name;
         const candidates = Object.keys(IMPORT_COLLECTION_ALIASES).map(k => ({ key: k, score: IMPORT_COLLECTION_ALIASES[k].filter(a => importKeyNorm(headerText).includes(importKeyNorm(a))).length }));
@@ -1056,8 +1080,8 @@ window.importDbJson = function (ev) {
         }
         if (!collection) throw new Error('لم أستطع تحديد نوع البيانات من عناوين الأعمدة. استخدم ملف JSON أو صدّر CSV واضحاً باسم جدول البيانات.');
         parsed = { [collection]: rows };
-      } else parsed = JSON.parse(reader.result);
-      if (!isCsv && window.SyncEngine && SyncEngine.isEncryptedBackup(parsed)) {
+      } else if (!isCsv && !isXml && !isExcel) parsed = JSON.parse(reader.result);
+      if (!isCsv && !isXml && !isExcel && window.SyncEngine && SyncEngine.isEncryptedBackup(parsed)) {
         parsed = await SyncEngine.decryptBackupEnvelope(parsed);
       }
       if (!parsed || typeof parsed !== 'object') throw new Error('تنسيق الملف غير مدعوم');
@@ -1094,7 +1118,8 @@ window.importDbJson = function (ev) {
       showToast(err.message === 'Unexpected end of JSON input' ? 'ملف JSON غير مكتمل' : (err.message || 'ملف الاستيراد غير صالح'), 'error');
     } finally { resetPicker(); }
   };
-  reader.readAsText(file, 'UTF-8');
+  if (/\.xlsx?$/i.test(file.name)) reader.readAsArrayBuffer(file);
+  else reader.readAsText(file, 'UTF-8');
 };
 
 window.resetDemoDatabase = function () {
