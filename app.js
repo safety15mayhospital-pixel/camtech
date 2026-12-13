@@ -990,14 +990,14 @@ function renderTrialLockOverlay(allowClose = false) {
     <div style="background:var(--surface,#111a27);color:var(--text,#f8fafc);border:1px solid rgba(59,130,246,0.35);border-radius:16px;max-width:440px;width:100%;padding:24px;box-shadow:0 20px 50px rgba(0,0,0,0.5);text-align:center;">
       <div style="font-size:20px;font-weight:800;margin-bottom:8px;">${allowClose ? 'تفعيل النسخة الكاملة — CamTech' : 'انتهت الفترة التجريبية المجانية (3 أيام)'}</div>
       <p style="font-size:13px;opacity:0.85;line-height:1.7;margin-bottom:14px;">
-        ${allowClose ? 'خدمة التفعيل الآمن تحتاج إلى خادم ترخيص. احتفظ بكود الجهاز للتواصل مع الدعم:' : 'شكراً لتجربتك برنامج CamTech. خدمة التفعيل الآمن قيد التجهيز؛ بياناتك المحلية لا تُحذف عند انتهاء الفترة التجريبية.'}
+        ${allowClose ? 'أرسل كود الجهاز للدعم للحصول على كود الترخيص الموقع الخاص بهذا الجهاز:' : 'شكراً لتجربتك برنامج CamTech. خدمة التفعيل الآمن قيد التجهيز؛ بياناتك المحلية لا تُحذف عند انتهاء الفترة التجريبية.'}
       </p>
       <div style="background:rgba(15,23,42,0.85);border:1px dashed rgba(59,130,246,0.5);border-radius:10px;padding:10px 12px;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;">
         <span style="font-size:12px;opacity:0.75;">كود الجهاز:</span>
         <input id="trial-device-id-box" type="text" readonly value="${deviceId}" dir="ltr" style="background:transparent;border:none;color:#38bdf8;font-weight:800;font-size:15px;letter-spacing:1px;width:155px;text-align:center;outline:none;">
         <button type="button" onclick="copyDeviceId()" style="background:rgba(56,189,248,0.18);color:#38bdf8;border:1px solid rgba(56,189,248,0.4);border-radius:8px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer;">نسخ</button>
       </div>
-      <input id="trial-activation-input" type="text" dir="ltr" placeholder="خدمة التفعيل الآمن غير متاحة حالياً" style="width:100%;padding:12px;border-radius:10px;border:1px solid rgba(148,163,184,0.35);background:rgba(15,23,42,0.7);color:#fff;font-size:15px;text-align:center;margin-bottom:10px;box-sizing:border-box;">
+      <input id="trial-activation-input" type="text" dir="ltr" placeholder="أدخل كود الترخيص الموقع لهذا الجهاز" style="width:100%;padding:12px;border-radius:10px;border:1px solid rgba(148,163,184,0.35);background:rgba(15,23,42,0.7);color:#fff;font-size:15px;text-align:center;margin-bottom:10px;box-sizing:border-box;">
       <div id="trial-activation-error" style="display:none;color:#f87171;font-size:13px;margin-bottom:10px;"></div>
       <div style="display:flex;gap:8px;justify-content:center;">
         <button type="button" onclick="submitTrialActivation()" style="flex:1;padding:11px 16px;border-radius:10px;border:none;background:#2563eb;color:#fff;font-weight:700;font-size:14px;cursor:pointer;">تفعيل البرنامج</button>
