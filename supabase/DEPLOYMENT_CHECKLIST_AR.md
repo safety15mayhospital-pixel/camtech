@@ -8,7 +8,8 @@
 3. من SQL Editor نفّذ بالترتيب:
    - `migrations/202612130001_camtech_multitenant_rls.sql`
    - `migrations/202612130002_device_licensing.sql`
-4. تحقق من ظهور الجداول: `camtech_companies`, `camtech_company_members`, `camtech_encrypted_sync_state`, `camtech_security_audit`, `camtech_device_licenses`, `camtech_licensed_devices`.
+   - `migrations/202612130003_company_branches.sql`
+4. تحقق من ظهور الجداول: `camtech_companies`, `camtech_company_members`, `camtech_encrypted_sync_state`, `camtech_security_audit`, `camtech_device_licenses`, `camtech_licensed_devices`, `camtech_branches`, `camtech_member_branches`.
 
 ## 2) نشر Edge Function
 من جهاز موثوق عليه Supabase CLI، سجّل الدخول واربط مجلد المشروع بمشروع Supabase ثم نفّذ:
@@ -44,7 +45,8 @@ supabase functions deploy device-licensing
 - تكامل التطبيق مع Supabase Auth وطلب تفعيل الجهاز وفرض المنع على مستوى واجهة التطبيق لم يكتمل بعد.
 - بصمة الجهاز الحالية معرف تثبيت محلي، وليست hardware attestation؛ يمكن أن تتغير عند مسح بيانات التطبيق أو نسخها.
 - يجب إضافة اختبار تكامل، مراقبة أخطاء، audit logging ومراجعة صلاحيات قبل تشغيل بيانات العملاء الحقيقية.
-- قاعدة المزامنة الحالية تخزن envelope مشفرًا؛ لا تفرض صلاحيات CRUD داخل السجلات المشفرة.
+- قاعدة المزامنة الحالية تخزن envelope مشفرًا على مستوى الشركة؛ لا تفرض صلاحيات CRUD أو عزل بيانات كل فرع داخل السجلات المشفرة.
+- ترحيل `202612130003_company_branches.sql` ينشئ فرعاً رئيسياً لكل شركة ويتيح تعيين الموظفين للفروع، لكنه لا يطبق بعد فلترة سجلات الفواتير والمخزون حسب الفرع داخل التطبيق. لا تستخدمه كدليل على اكتمال عزل الفروع.
 - السعر المعتمد للجهاز الإضافي في لوحة الإدارة: 1000 جنيه مصري. دورية التحصيل يجب تحديدها تعاقديًا ولا يفترضها النظام.
 
 ## 6) اختبارات قبول مطلوبة قبل الإنتاج
