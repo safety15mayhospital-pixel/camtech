@@ -19,6 +19,7 @@ const checks = [
   ['business records are written through revision-checked RPC', /function upsertBusinessRecord/.test(source) && /camtech_upsert_business_record/.test(source)],
   ['business record read and write methods are exported to the app', /assignMemberToBranch,\s*listBusinessRecords,\s*upsertBusinessRecord,\s*previewBranchSync,\s*isBranchMember/.test(source)],
   ['branch sync preview is read-only and compares local and cloud records', /async function previewBranchSync/.test(source) && /stableJson\(local\) === stableJson\(cloud\.payload\)/.test(source) && /previewBranchSync/.test(source)],
+  ['branch membership is verified before preview to avoid false empty-branch reports', /async function previewBranchSync[\s\S]*?isBranchMember\(companyId, branchId\)/.test(source)],
   ['branch sync preview is exported', /upsertBusinessRecord,\s*previewBranchSync,\s*isBranchMember/.test(source)],
   ['duplicate local record IDs are reported as conflicts instead of silently overwritten', /duplicateKeys\.add\(key\)/.test(source) && /duplicateLocalIds/.test(source)],
   ['malformed local collections are surfaced in the preview', /invalidCollections/.test(source)],
