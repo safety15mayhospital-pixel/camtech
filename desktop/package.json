@@ -1,6 +1,6 @@
 {
   "name": "camtech-desktop",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "CamTech desktop application for Windows",
   "main": "main.cjs",
   "author": "CamTech",
@@ -43,7 +43,9 @@
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "artifactName": "CamTech-Setup-${version}-${arch}.${ext}"
