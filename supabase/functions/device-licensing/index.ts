@@ -66,8 +66,21 @@ Deno.serve(async (req) => {
     const action = body?.action;
 
     // Owner-only operations: the owner identity is configured server-side.
-    if (["owner_list_devices", "owner_decide_device", "owner_set_seats"].includes(action)) {
+    if (["owner_list_devices", "owner_list_companies", "owner_decide_device", "owner_set_seats", "owner_set_license"].includes(action)) {
       if (!ownerIds.has(user.id)) return json({ error: "غير مصرح" }, 403);
+
+      if (action === "owner_list_companies") {
+        const { data, error } = await admin
+          .from("camtech_companies")
+          .select("id, name, created_at")
+          .order("created_at", { ascending: false }).limit(500);
+        if (error) throw error;
+        const { data: licenses, error: licenseError } = await admin
+          .from("camtech_device_licenses")
+          .select("company_id, status, included_devices, paid_extra_devices, starts_at, expires_at");
+        if (licenseError) throw licenseError;
+        return json({ companies: data ?? [], licenses: licenses ?? [] });
+      }
 
       if (action === "owner_list_devices") {
         const { data, error } = await admin
@@ -112,6 +125,22 @@ Deno.serve(async (req) => {
         const { error } = await admin.from("camtech_licensed_devices").update(patch).eq("id", device_id);
         if (error) throw error;
         return json({ success: true, device_id, status: decision });
+      }
+
+      if (action === "owner_set_license") {
+        const { company_id, status, starts_at, expires_at, notes } = body;
+        if (typeof company_id !== "string" ||
+            !["pending", "active", "suspended", "expired"].includes(status) ||
+            (expires_at && starts_at && new Date(expires_at) <= new Date(starts_at))) {
+          return json({ error: "بيانات الترخيص غير صحيحة" }, 400);
+        }
+        const { error } = await admin.from("camtech_device_licenses").upsert({
+          company_id, status, starts_at: starts_at || null, expires_at: expires_at || null,
+          notes: typeof notes === "string" ? notes.slice(0, 1000) : "",
+          updated_at: new Date().toISOString(),
+        }, { onConflict: "company_id" });
+        if (error) throw error;
+        return json({ success: true, company_id, status });
       }
 
       if (action === "owner_set_seats") {
@@ -177,7 +206,7 @@ Deno.serve(async (req) => {
       if (typeof company_id !== "string") return json({ error: "معرّف الشركة غير صحيح" }, 400);
       const { data: membership, error: memberError } = await admin
         .from("camtech_company_members").select("company_id")
-        .eq("company_id", company_id).eq("user_id", user.id).maybeSingle();
+        .eq("company_id", company_id).eq("user_id", user.id).eq("is_active", true).maybeSingle();
       if (memberError) throw memberError;
       if (!membership) return json({ error: "ليس لديك صلاحية لهذه الشركة" }, 403);
       const hash = await fingerprintHash(fingerprint);
