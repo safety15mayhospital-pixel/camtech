@@ -691,6 +691,57 @@ function recordTreasuryTx(type, accountId, amount, category, ref, note) {
   });
 }
 
+
+window.CAMTECH_APP_VERSION = '1.0.0';
+window.checkCamTechUpdate = async function () {
+  const button = document.getElementById('camtech-update-btn');
+  if (button) { button.disabled = true; button.textContent = 'فحص التحديث...'; }
+  try {
+    const response = await fetch('https://api.github.com/repos/safety15mayhospital-pixel/camtech/releases/latest', {
+      cache: 'no-store',
+      headers: { 'Accept': 'application/vnd.github+json' }
+    });
+    if (response.status === 404) {
+      showToast('لا يوجد إصدار تحديث منشور حتى الآن', 'info');
+      return;
+    }
+    if (!response.ok) throw new Error('تعذر الاتصال بخدمة التحديث');
+    const release = await response.json();
+    const latest = String(release.tag_name || '').replace(/^v/i, '');
+    const current = String(window.CAMTECH_APP_VERSION || '1.0.0');
+    const parts = value => value.split('.').map(x => Number.parseInt(x, 10) || 0);
+    const newer = (() => {
+      const x = parts(latest), y = parts(current);
+      for (let i = 0; i < Math.max(x.length, y.length); i++) {
+        if ((x[i] || 0) > (y[i] || 0)) return true;
+        if ((x[i] || 0) < (y[i] || 0)) return false;
+      }
+      return false;
+    })();
+    if (!newer) {
+      showToast('تطبيقك محدث بالفعل — الإصدار ' + current, 'success');
+      return;
+    }
+    const apk = (release.assets || []).find(asset => asset.name === 'CamTech.apk');
+    const downloadUrl = apk ? apk.browser_download_url : release.html_url;
+    const safeVersion = esc(latest);
+    openModal('يتوفر تحديث جديد لـ CamTech', `
+      <div class="text-sm" style="line-height:1.9">
+        <p>الإصدار المثبت: <b>${esc(current)}</b></p>
+        <p>الإصدار الجديد: <b>${safeVersion}</b></p>
+        <p class="text-muted">احتفظ بنسخة احتياطية من بياناتك قبل التحديث. سيطلب Android تأكيد تثبيت الإصدار الجديد.</p>
+      </div>
+    `, `
+      <button class="btn btn-ghost" onclick="closeModal()">لاحقاً</button>
+      <button class="btn btn-primary" onclick="window.open(${JSON.stringify(downloadUrl)}, '_blank', 'noopener'); closeModal();">تحميل التحديث</button>
+    `);
+  } catch (error) {
+    showToast(error.message || 'تعذر فحص التحديثات حالياً', 'error');
+  } finally {
+    if (button) { button.disabled = false; button.innerHTML = '<span data-icon="download" data-size="15"></span><span class="topbar-action-label">تحديث</span>'; if (window.hydrateStaticIcons) window.hydrateStaticIcons(); }
+  }
+};
+
 window.addEventListener('DOMContentLoaded', initApp);
 
 
