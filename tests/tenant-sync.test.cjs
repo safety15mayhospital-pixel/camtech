@@ -67,6 +67,11 @@ const sync = sandbox.window.CamTechTenantSync;
     entity_type: 'customers', record_id: 'C-1',
     payload: { id: 'C-1', name: 'Cloud customer' }, revision: 4, is_deleted: false
   }];
+  result = await sync.syncBranch(db, 'company-A', 'branch-A', { dryRun: true });
+  assert.equal(result.ok, true);
+  assert.equal(result.preview, true);
+  assert.equal(result.planned.uploadNew, 1);
+  assert.equal(writeCalls.length, 0);
   result = await sync.syncBranch(db, 'company-A', 'branch-A');
   assert.equal(result.ok, false);
   assert.equal(result.requiresInitialAdoption, true);
@@ -157,7 +162,7 @@ const sync = sandbox.window.CamTechTenantSync;
   // A bound installation cannot be redirected to another company or branch.
   await assert.rejects(() => sync.syncBranch({ items: [] }, 'company-B', 'branch-B'), /مرتبط/);
 
-  console.log('PASS tenant sync: adoption approval, tenant binding, upload/download, three-way updates, conflict stop, tombstones, RLS gate, malformed rows');
+  console.log('PASS tenant sync: read-only preview, adoption approval, tenant binding, upload/download, three-way updates, conflict stop, tombstones, RLS gate, malformed rows');
 })().catch(error => {
   console.error(error);
   process.exitCode = 1;
