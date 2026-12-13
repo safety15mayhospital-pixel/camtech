@@ -15,7 +15,7 @@ const checks = [
   ['branch assignments use authenticated user identity', /from\('camtech_member_branches'\)/.test(source) && /assigned_by: authData\.user\.id/.test(source)],
   ['branch membership is checked server-side', /rpc\('camtech_is_branch_member'/.test(source)],
   ['business records can be read by company and branch', /function listBusinessRecords/.test(source) && /eq\('branch_id', branchId\)/.test(source)],
-  ['branch record reads are paginated past the default API row limit', /\.range\(offset, offset \+ pageSize - 1\)/.test(source) && /offset \+= pageSize/.test(source)],
+  ['branch record reads are paginated with stable immutable key ordering', /\.range\(offset, offset \+ pageSize - 1\)/.test(source) && /offset \+= pageSize/.test(source) && /\.order\('entity_type', \{ ascending: true \}\)[\s\S]*?\.order\('record_id', \{ ascending: true \}\)/.test(source)],
   ['business records are written through revision-checked RPC', /function upsertBusinessRecord/.test(source) && /camtech_upsert_business_record/.test(source)],
   ['business record read and write methods are exported to the app', /assignMemberToBranch,\s*listBusinessRecords,\s*upsertBusinessRecord,\s*previewBranchSync,\s*isBranchMember/.test(source)],
   ['branch sync preview is read-only and compares local and cloud records', /async function previewBranchSync/.test(source) && /stableJson\(local\) === stableJson\(cloud\.payload\)/.test(source) && /previewBranchSync/.test(source)],
