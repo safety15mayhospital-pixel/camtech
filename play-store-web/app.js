@@ -692,7 +692,7 @@ function recordTreasuryTx(type, accountId, amount, category, ref, note) {
 }
 
 
-window.CAMTECH_APP_VERSION = '1.0.0';
+window.CAMTECH_APP_VERSION = '1.0.1';
 window.checkCamTechUpdate = async function (silent = false) {
   const button = document.getElementById('camtech-update-btn');
   if (button) { button.disabled = true; button.textContent = 'فحص التحديث...'; }
@@ -744,7 +744,11 @@ window.checkCamTechUpdate = async function (silent = false) {
 };
 
 window.addEventListener('DOMContentLoaded', initApp);
-window.addEventListener('load', () => setTimeout(() => window.checkCamTechUpdate(true), 6500));
+// Windows desktop uses electron-updater in the Electron main process.
+const CAMTECH_IS_ELECTRON = typeof navigator !== 'undefined' && /Electron/i.test(navigator.userAgent || '');
+if (!CAMTECH_IS_ELECTRON) {
+  window.addEventListener('load', () => setTimeout(() => window.checkCamTechUpdate(true), 6500));
+}
 
 
 // ==================== نظام الفترة التجريبية (3 أيام) والتفعيل بكود الجهاز ====================
