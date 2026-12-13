@@ -436,6 +436,12 @@ APP.views.settings = function (el) {
               </div>
               <div class="flex gap-2 mt-2"><button class="btn btn-primary btn-sm" onclick="camtechTenantCreateBranch()">إنشاء فرع</button><button class="btn btn-ghost btn-sm" onclick="camtechTenantLoadBranches()">تحديث الفروع</button></div>
               <div id="camtech-tenant-branches" class="text-xs text-sub mt-2">اختر شركة لعرض فروعها.</div>
+              <div class="border-t pt-3 mt-3">
+                <label class="field-label">الفرع المحدد لمعاينة المزامنة</label>
+                <select id="camtech-sb-branch-select" class="w-full" onchange="window.camtechTenantSelectedBranchId=this.value"><option value="">اختر الفرع</option></select>
+                <button class="btn btn-success btn-sm mt-2" onclick="camtechTenantPreviewSync()">معاينة اختلافات بيانات هذا الفرع</button>
+                <div id="camtech-tenant-sync-preview" class="text-xs text-sub mt-2">المعاينة لا تغيّر أي بيانات.</div>
+              </div>
             </div>
           </div>
           <div id="camtech-tenant-status" class="text-xs text-sub mt-3" role="status">لم يتم اختبار اتصال Supabase من هذا الجهاز.</div>
@@ -1244,6 +1250,24 @@ window.camtechTenantLoadBranches = async function () {
   if (!companyId) { if (el) el.textContent = 'اختر شركة لعرض فروعها.'; return; }
   try {
     const branches = await CamTechTenant.listBranches(companyId);
+    const branchSelect = document.getElementById('camtech-sb-branch-select');
+    if (branchSelect) {
+      const previous = window.camtechTenantSelectedBranchId || branchSelect.value;
+      branchSelect.replaceChildren();
+      const placeholder = document.createElement('option');
+      placeholder.value = '';
+      placeholder.textContent = branches.length ? 'اختر الفرع لمعاينة المزامنة' : 'لا توجد فروع';
+      branchSelect.appendChild(placeholder);
+      branches.forEach(branch => {
+        const option = document.createElement('option');
+        option.value = branch.id;
+        option.textContent = branch.name + (branch.is_main ? ' — الرئيسي' : '');
+        branchSelect.appendChild(option);
+      });
+      const selected = branches.some(branch => branch.id === previous) ? previous : (branches[0]?.id || '');
+      branchSelect.value = selected;
+      window.camtechTenantSelectedBranchId = selected;
+    }
     if (el) {
       el.replaceChildren();
       if (!branches.length) el.textContent = 'لا توجد فروع ظاهرة لهذا الحساب.';
@@ -1257,6 +1281,28 @@ window.camtechTenantLoadBranches = async function () {
   } catch (error) {
     if (el) el.textContent = error.message || 'تعذر تحميل الفروع';
     camtechTenantSetStatus(error.message || 'تعذر تحميل الفروع', true);
+  }
+};
+window.camtechTenantPreviewSync = async function () {
+  const output = document.getElementById('camtech-tenant-sync-preview');
+  try {
+    const companyId = window.camtechTenantSelectedCompanyId;
+    const branchId = document.getElementById('camtech-sb-branch-select')?.value || window.camtechTenantSelectedBranchId;
+    if (!companyId || !branchId) throw new Error('اختر الشركة والفرع أولاً');
+    if (!window.APP || !APP.db) throw new Error('قاعدة البيانات المحلية غير جاهزة');
+    if (output) output.textContent = 'جاري قراءة ومقارنة السجلات دون تعديلها...';
+    const report = await CamTechTenant.previewBranchSync(APP.db, companyId, branchId);
+    const summary = 'سجلات محلية فقط: ' + report.localOnly +
+      ' | سجلات سحابية فقط: ' + report.cloudOnly +
+      ' | متطابقة: ' + report.identical +
+      ' | اختلافات تحتاج قراراً: ' + report.conflicts +
+      ' | محذوفة سحابياً: ' + report.deletedInCloud +
+      ' | سجلات محلية غير صالحة: ' + report.invalidLocal;
+    if (output) output.textContent = summary + ' — لم يتم رفع أو تنزيل أو حذف أي بيانات.';
+    camtechTenantSetStatus('اكتملت معاينة المزامنة للفرع المحدد دون تغيير البيانات.', false);
+  } catch (error) {
+    if (output) output.textContent = error.message || 'تعذرت معاينة المزامنة';
+    camtechTenantSetStatus(error.message || 'تعذرت معاينة المزامنة', true);
   }
 };
 window.camtechTenantCreateBranch = async function () {
