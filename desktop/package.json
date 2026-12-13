@@ -1,6 +1,6 @@
 {
   "name": "camtech-desktop",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "CamTech desktop application for Windows",
   "main": "main.cjs",
   "author": "CamTech",
