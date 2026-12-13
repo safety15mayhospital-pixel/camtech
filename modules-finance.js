@@ -1039,6 +1039,23 @@ function parseImportXml(text) {
     return row;
   });
 }
+function inferImportCollection(rows, fallbackName = '') {
+  const headers = Object.keys((rows && rows[0]) || {}).map(importKeyNorm);
+  const text = headers.join(' ') + ' ' + importKeyNorm(fallbackName);
+  const rules = [
+    ['customers', /اسمالعميل|رقمالعميل|customername|clientname|customerid/],
+    ['items', /اسمالصنف|كودالصنف|باركود|سعرالبيع|productname|itemcode|sku/],
+    ['suppliers', /اسمالمورد|رقمالمورد|suppliername|vendorname/],
+    ['invoices', /رقمالفاتوره|تاريخالفاتوره|اجماليالفاتوره|invoiceno|invoice number/],
+    ['projects', /اسمالمشروع|كودالمشروع|projectname/],
+    ['maintenanceTickets', /رقمالبلاغ|بلاغالصيانه|maintenanceticket/],
+    ['technicians', /اسمالفني|رقمالفني|technicianname/],
+    ['expenses', /بندالمصروف|نوعالمصروف|expense/],
+    ['purchases', /فاتورهالشراء|رقمالشراء|purchaseinvoice/]
+  ];
+  const found = rules.find(([, pattern]) => pattern.test(text));
+  return found ? found[0] : identifyImportCollection(fallbackName);
+}
 window.importDbJson = function (ev) {
   const input = ev && ev.target;
   const file = input && input.files && input.files[0];
@@ -1058,11 +1075,17 @@ window.importDbJson = function (ev) {
         parsed = {};
         for (const sheetName of workbook.SheetNames) {
           const rows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { defval: '', raw: false });
-          if (rows.length) parsed[sheetName] = rows;
+          if (rows.length) {
+            const collection = inferImportCollection(rows, sheetName);
+            parsed[collection || sheetName] = rows;
+          }
         }
         if (!Object.keys(parsed).length) throw new Error('ملف Excel لا يحتوي على صفوف بيانات');
       } else if (isXml) {
-        parsed = { data: parseImportXml(reader.result) };
+        const rows = parseImportXml(reader.result);
+        const collection = inferImportCollection(rows, file.name);
+        if (!collection) throw new Error('تعذر تحديد نوع جدول XML من أسماء الأعمدة. استخدم ملف Excel أو CSV بعناوين واضحة.');
+        parsed = { [collection]: rows };
       } else if (isCsv) {
         const rows = parseImportCsv(reader.result);
         const headerText = Object.keys(rows[0] || {}).join(' ') + ' ' + file.name;
