@@ -245,7 +245,10 @@ window.CamTechTenant = (function () {
       for (const key of keys) {
         const local = localByKey.get(key);
         const cloud = remoteByKey.get(key);
-        if (duplicateKeys.has(key) || duplicateCloudKeys.has(key)) {\n          if (duplicateCloudKeys.has(key)) counts.duplicateCloudRecords++;\n          counts.conflicts++; report.conflicts++; continue;\n        }
+        if (duplicateKeys.has(key) || duplicateCloudKeys.has(key)) {
+          if (duplicateCloudKeys.has(key)) counts.duplicateCloudRecords++;
+          counts.conflicts++; report.conflicts++; continue;
+        }
         if (!cloud) { counts.localOnly++; report.localOnly++; continue; }
         if (cloud.is_deleted) {
           if (local) { counts.conflicts++; report.conflicts++; }
