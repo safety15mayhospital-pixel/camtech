@@ -29,4 +29,8 @@ for (const file of mirroredFiles) {
   const deployed = fs.readFileSync(path.join(web, file), 'utf8');
   assert.equal(deployed, canonical, `play-store-web/${file} must match the canonical root source`);
 }
-console.log(`Source mirror checks passed (${mirroredFiles.length} files).`);
+const serviceWorker = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
+for (const asset of ['/tenant-cloud.js', '/tenant-sync.js']) {
+  assert.ok(serviceWorker.includes(asset), `service worker must precache ${asset}`);
+}
+console.log(`Source mirror checks passed (${mirroredFiles.length} files) and tenant sync modules are precached.`);
