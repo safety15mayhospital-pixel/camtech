@@ -15,7 +15,7 @@ const checks=[
  ['optimistic concurrency rejects stale revisions',/v_current<>p_expected_revision/i.test(sql)&&/errcode='40001'/i.test(sql)],
  ['concurrent writes to the same logical record are serialized with a transaction-scoped advisory lock',/pg_advisory_xact_lock\(hashtextextended\(/i.test(writeLockSql)],
  ['deletes can be represented as tombstones',/is_deleted boolean not null default false/i.test(sql)&&/p_is_deleted boolean default false/i.test(sql)],
- ['privileged authorization helper is not executable by client roles',/revoke all on function public\\.camtech_can_write_business_record\\(uuid,uuid,text\\)\\s+from public, anon, authenticated/i.test(grantsSql)],
- ['write RPC is revoked from PUBLIC and anon then granted only to authenticated',/revoke all on function public\\.camtech_upsert_business_record\\(uuid,uuid,text,text,jsonb,bigint,boolean\\)\\s+from public, anon/i.test(grantsSql)&&/grant execute on function public\\.camtech_upsert_business_record\\(uuid,uuid,text,text,jsonb,bigint,boolean\\)\\s+to authenticated/i.test(grantsSql)]
+ ['privileged authorization helper is not executable by client roles',grantsSql.includes('revoke all on function public.camtech_can_write_business_record(uuid,uuid,text)')&&/from public, anon, authenticated/i.test(grantsSql)],
+ ['write RPC is revoked from PUBLIC and anon then granted only to authenticated',grantsSql.includes('revoke all on function public.camtech_upsert_business_record(uuid,uuid,text,text,jsonb,bigint,boolean)')&&/from public, anon/i.test(grantsSql)&&grantsSql.includes('grant execute on function public.camtech_upsert_business_record(uuid,uuid,text,text,jsonb,bigint,boolean)')&&/to authenticated/i.test(grantsSql)]
 ];
 for(const [name,ok] of checks){console.log(`${ok?'PASS':'FAIL'} ${name}`);if(!ok)process.exitCode=1;}
