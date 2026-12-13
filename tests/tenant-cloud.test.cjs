@@ -53,6 +53,7 @@ for (const [name, ok] of checks) {
   };
   const sandbox = {
     window: { supabase: { createClient: () => mockClient } },
+    process,
     localStorage: {
       getItem: key => storage.has(key) ? storage.get(key) : null,
       setItem: (key, value) => storage.set(key, value),
