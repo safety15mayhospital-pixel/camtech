@@ -24,6 +24,14 @@ jobs:
         with:
           node-version: '20'
 
+      - name: Apply unified application version
+        shell: pwsh
+        run: |
+          $version = (Get-Content version.json | ConvertFrom-Json).version
+          $package = Get-Content desktop/package.json -Raw | ConvertFrom-Json
+          $package.version = $version
+          $package | ConvertTo-Json -Depth 100 | Set-Content desktop/package.json -Encoding utf8
+
       - name: Prepare desktop web assets
         shell: pwsh
         run: |
