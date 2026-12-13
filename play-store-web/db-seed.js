@@ -16,7 +16,7 @@ window.SECUTECH_SEED = function () {
       activeUserId: "u_admin"
     },
     users: [
-      { id: "u_admin", name: "مدير النظام", role: "admin", pin: "1234" }
+      { id: "u_admin", name: "مدير النظام", role: "admin" }
     ],
     categories: [
       "كمبيوتر ولابتوب",
