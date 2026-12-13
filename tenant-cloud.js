@@ -241,7 +241,7 @@ window.CamTechTenant = (function () {
         localByKey.set(key, record);
       }
       const counts = { localOnly: 0, cloudOnly: 0, identical: 0, conflicts: 0, duplicateLocalIds: duplicateKeys.size, duplicateCloudRecords: 0, deletedInCloud: 0 };
-      const keys = new Set([...localByKey.keys(), ...duplicateKeys, ...duplicateCloudKeys, ...[...remoteByKey.keys()].filter(key => key.startsWith(type + ':'))]);
+      const keys = new Set([...localByKey.keys(), ...duplicateKeys, ...[...duplicateCloudKeys].filter(key => key.startsWith(type + ':')), ...[...remoteByKey.keys()].filter(key => key.startsWith(type + ':'))]);
       for (const key of keys) {
         const local = localByKey.get(key);
         const cloud = remoteByKey.get(key);
