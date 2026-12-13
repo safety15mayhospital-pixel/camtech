@@ -27,6 +27,63 @@ window.SyncEngine = (function () {
   const DB_VAULT_VERSION = 1;
   const DB_KDF_ITERATIONS = 310000;
 
+  // Electron/Chromium may disable await requestVaultInput(). Use an in-app password dialog instead.
+  function requestVaultInput(message) {
+    return new Promise((resolve) => {
+      const overlay = document.createElement('div');
+      overlay.style.cssText = 'position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(0,0,0,.72);';
+      const panel = document.createElement('form');
+      panel.style.cssText = 'width:min(440px,100%);padding:24px;border-radius:16px;background:#172334;color:#fff;border:1px solid #42536a;box-shadow:0 20px 60px rgba(0,0,0,.45);font-family:inherit;';
+      const title = document.createElement('div');
+      title.textContent = 'حماية قاعدة بيانات CamTech';
+      title.style.cssText = 'font-size:20px;font-weight:800;margin-bottom:12px;';
+      const description = document.createElement('div');
+      description.textContent = message;
+      description.style.cssText = 'font-size:14px;line-height:1.8;margin-bottom:16px;color:#d7e1ee;';
+      const input = document.createElement('input');
+      input.type = 'password';
+      input.autocomplete = 'new-password';
+      input.style.cssText = 'box-sizing:border-box;width:100%;padding:13px;border-radius:9px;border:1px solid #60738c;background:#0e1622;color:#fff;font-size:16px;margin-bottom:18px;';
+      input.setAttribute('aria-label', 'كلمة المرور الرئيسية');
+      const actions = document.createElement('div');
+      actions.style.cssText = 'display:flex;gap:10px;justify-content:flex-start;';
+      const submit = document.createElement('button');
+      submit.type = 'submit';
+      submit.textContent = 'متابعة';
+      submit.style.cssText = 'padding:11px 22px;border:0;border-radius:9px;background:#16865b;color:#fff;font-weight:800;cursor:pointer;';
+      const cancel = document.createElement('button');
+      cancel.type = 'button';
+      cancel.textContent = 'إلغاء';
+      cancel.style.cssText = 'padding:11px 22px;border:1px solid #60738c;border-radius:9px;background:transparent;color:#fff;cursor:pointer;';
+      actions.append(submit, cancel);
+      panel.append(title, description, input, actions);
+      overlay.appendChild(panel);
+      let settled = false;
+      const finish = (value) => {
+        if (settled) return;
+        settled = true;
+        overlay.remove();
+        resolve(value);
+      };
+      panel.addEventListener('submit', (event) => {
+        event.preventDefault();
+        finish(input.value);
+      });
+      cancel.addEventListener('click', () => finish(null));
+      overlay.addEventListener('click', (event) => {
+        if (event.target === overlay) finish(null);
+      });
+      document.addEventListener('keydown', function onKey(event) {
+        if (event.key === 'Escape' && !settled) {
+          document.removeEventListener('keydown', onKey);
+          finish(null);
+        }
+      });
+      document.body.appendChild(overlay);
+      input.focus();
+    });
+  }
+
   function isLocalServerHost() {
     if (typeof location === 'undefined') return false;
     if (typeof window !== 'undefined' && (window.Capacitor || location.protocol === 'capacitor:' || location.protocol === 'file:')) return false;
@@ -263,7 +320,7 @@ window.SyncEngine = (function () {
     let backupKey = databaseCryptoKey;
     const sameSalt = databaseCryptoSalt && databaseCryptoSalt.length === backupSalt.length && databaseCryptoSalt.every((v, i) => v === backupSalt[i]);
     if (!sameSalt) {
-      const passphrase = window.prompt('أدخل كلمة المرور الرئيسية التي استُخدمت عند إنشاء هذه النسخة الاحتياطية:');
+      const passphrase = await requestVaultInput('أدخل كلمة المرور الرئيسية التي استُخدمت عند إنشاء هذه النسخة الاحتياطية:');
       if (passphrase === null) throw new Error('تم إلغاء استعادة النسخة.');
       if (passphrase.length < 12) throw new Error('كلمة المرور المدخلة غير صحيحة أو قصيرة.');
       backupKey = await deriveDatabaseKey(passphrase, backupSalt);
@@ -292,7 +349,7 @@ window.SyncEngine = (function () {
     let key = databaseCryptoKey;
     const sameSalt = databaseCryptoSalt && databaseCryptoSalt.length === salt.length && databaseCryptoSalt.every((v, i) => v === salt[i]);
     if (!sameSalt) {
-      const passphrase = window.prompt('أدخل كلمة المرور الرئيسية المستخدمة على الجهاز الذي رفع النسخة السحابية:');
+      const passphrase = await requestVaultInput('أدخل كلمة المرور الرئيسية المستخدمة على الجهاز الذي رفع النسخة السحابية:');
       if (passphrase === null) throw new Error('تم إلغاء المزامنة.');
       if (passphrase.length < 12) throw new Error('كلمة المرور المدخلة غير صحيحة أو قصيرة.');
       key = await deriveDatabaseKey(passphrase, salt);
@@ -322,7 +379,7 @@ window.SyncEngine = (function () {
       if (encrypted.iterations !== DB_KDF_ITERATIONS) throw new Error('إعدادات اشتقاق المفتاح داخل النسخة المشفرة غير صالحة.');
       databaseCryptoSalt = base64ToBytes(encrypted.salt);
       if (databaseCryptoSalt.length !== 16) throw new Error('ملح التشفير غير صالح؛ أوقفنا الفتح لحماية البيانات.');
-      const passphrase = window.prompt('قاعدة بيانات CamTech مشفرة. أدخل كلمة المرور الرئيسية لفتحها:');
+      const passphrase = await requestVaultInput('قاعدة بيانات CamTech مشفرة. أدخل كلمة المرور الرئيسية لفتحها:');
       if (passphrase === null) throw new Error('تم إلغاء فتح قاعدة البيانات.');
       if (passphrase.length < 12) throw new Error('كلمة المرور الرئيسية يجب ألا تقل عن 12 حرفاً.');
       databaseCryptoKey = await deriveDatabaseKey(passphrase, databaseCryptoSalt);
@@ -335,10 +392,10 @@ window.SyncEngine = (function () {
         const lsTime = Date.parse(lsValue._updatedAt || lsValue._savedAt || '') || 0;
         legacy = lsTime > idbTime ? lsValue : idbValue;
       }
-      const passphrase = window.prompt('إعداد تشفير قاعدة بيانات CamTech لأول مرة. أنشئ كلمة مرور رئيسية قوية (12 حرفاً على الأقل). احفظها خارج الجهاز؛ فقدانها يمنع استعادة البيانات.');
+      const passphrase = await requestVaultInput('إعداد تشفير قاعدة بيانات CamTech لأول مرة. أنشئ كلمة مرور رئيسية قوية (12 حرفاً على الأقل). احفظها خارج الجهاز؛ فقدانها يمنع استعادة البيانات.');
       if (passphrase === null) throw new Error('تم إلغاء إعداد تشفير قاعدة البيانات.');
       if (passphrase.length < 12) throw new Error('كلمة المرور الرئيسية يجب ألا تقل عن 12 حرفاً.');
-      const confirmation = window.prompt('أعد إدخال كلمة المرور الرئيسية للتأكيد:');
+      const confirmation = await requestVaultInput('أعد إدخال كلمة المرور الرئيسية للتأكيد:');
       if (confirmation !== passphrase) throw new Error('كلمتا المرور غير متطابقتين. لم يتم ترحيل البيانات.');
       databaseCryptoSalt = crypto.getRandomValues(new Uint8Array(16));
       databaseCryptoKey = await deriveDatabaseKey(passphrase, databaseCryptoSalt);
