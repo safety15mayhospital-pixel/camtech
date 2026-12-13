@@ -16,14 +16,6 @@ on:
         description: 'App Display Name'
         required: true
         default: 'CamTech'
-      version_name:
-        description: 'Version Name'
-        required: true
-        default: '1.0.0'
-      version_code:
-        description: 'Version Code (integer, increment each upload)'
-        required: true
-        default: '1'
       build_target:
         description: 'Output package type (apk or both)'
         required: true
@@ -42,8 +34,6 @@ jobs:
     env:
       APP_ID: ${{ inputs.app_id || 'com.camtech.erp' }}
       APP_NAME: ${{ inputs.app_name || 'CamTech' }}
-      VERSION_NAME: ${{ inputs.version_name || '1.0.0' }}
-      VERSION_CODE: ${{ inputs.version_code || '1' }}
       BUILD_TARGET: ${{ inputs.build_target || 'apk' }}
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -63,6 +53,13 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
+
+      - name: Read unified application version
+        run: |
+          VERSION_NAME=$(node -p "require('./version.json').version")
+          VERSION_CODE=$(node -p "require('./version.json').androidVersionCode")
+          echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
 
       - name: Extract release source archive
         run: |
