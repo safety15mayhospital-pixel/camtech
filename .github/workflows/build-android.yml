@@ -1,6 +1,11 @@
 name: Build Android App (Capacitor)
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'play-store-web/**'
+      - '.github/workflows/build-android.yml'
   workflow_dispatch:
     inputs:
       app_id:
@@ -60,7 +65,7 @@ jobs:
           cd cap-build
           npm init -y
           npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
-          npx cap init "${{ inputs.app_name }}" "${{ inputs.app_id }}" --web-dir www
+          npx cap init "${{ inputs.app_name || 'CamTech' }}" "${{ inputs.app_id || 'com.camtech.erp' }}" --web-dir www
           npx cap add android
 
       - name: Configure icons and version
@@ -72,15 +77,15 @@ jobs:
             cp www/icon-512.png "android/app/src/main/res/$dir/ic_launcher_round.png"
             cp www/icon-maskable-512.png "android/app/src/main/res/$dir/ic_launcher_foreground.png"
           done
-          sed -i 's/versionCode 1/versionCode ${{ inputs.version_code }}/' android/app/build.gradle
-          sed -i 's/versionName "1.0"/versionName "${{ inputs.version_name }}"/' android/app/build.gradle
+          sed -i 's/versionCode 1/versionCode ${{ inputs.version_code || 1 }}/' android/app/build.gradle
+          sed -i 's/versionName "1.0"/versionName "${{ inputs.version_name || '1.0.0' }}"/' android/app/build.gradle
           npx cap sync android
 
       - name: Build Android APK (and AAB if selected)
         run: |
           cd cap-build/android
           chmod +x gradlew
-          if [ "${{ inputs.build_target }}" = "both" ]; then
+          if [ "${{ inputs.build_target || 'apk' }}" = "both" ]; then
             ./gradlew assembleDebug bundleRelease
           else
             ./gradlew assembleDebug
