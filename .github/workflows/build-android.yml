@@ -219,7 +219,7 @@ jobs:
         env:
           CAMTECH_KEYSTORE_PATH: ${{ runner.temp }}/camtech-release.jks
           CAMTECH_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          CAMTECH_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
+          CAMTECH_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
           CAMTECH_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: cd cap-build/android && chmod +x gradlew && ./gradlew --no-daemon assembleRelease
 
