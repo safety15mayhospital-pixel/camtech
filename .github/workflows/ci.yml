@@ -16,5 +16,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Extract release source archive
+        run: |
+          unzip -q CamTech-V8-Phase8-Android-Release-Preparation.zip -d release-source
       - name: Run CamTech test suite
+        working-directory: release-source/camtech-main
         run: node --test tests/*.test.cjs
