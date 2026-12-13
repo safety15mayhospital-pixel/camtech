@@ -23,7 +23,15 @@ const vm = require('node:vm');
 
   const store = new Map();
   const localStorage = {getItem:k=>store.has(k)?store.get(k):null,setItem:(k,v)=>store.set(k,String(v)),removeItem:k=>store.delete(k)};
-  const source = fs.readFileSync('play-store-web/licensing.js','utf8').replace(/const PUBLIC_KEY_SPKI_B64 = '[^']*';/, `const PUBLIC_KEY_SPKI_B64 = '${spkiB64}';`);
+  const productionSource = fs.readFileSync('play-store-web/licensing.js','utf8');
+  const appSource = fs.readFileSync('play-store-web/app.js','utf8');
+  const indexSource = fs.readFileSync('play-store-web/index.html','utf8');
+  assert.doesNotMatch(productionSource, /CONFIGURE_PRODUCTION_ED25519_PUBLIC_KEY/);
+  assert.match(productionSource, /const PUBLIC_KEY_SPKI_B64 = '[A-Za-z0-9+/=]+'/);
+  assert.doesNotMatch(appSource, /CamTech#2026!AlFath|LICENSE_SECRET|hashLicensePart/);
+  assert.match(appSource, /CamTechLicensing\.activate/);
+  assert.ok(indexSource.indexOf('licensing.js') < indexSource.indexOf('app.js'), 'licensing verifier must load before app.js');
+  const source = productionSource.replace(/const PUBLIC_KEY_SPKI_B64 = '[^']*';/, `const PUBLIC_KEY_SPKI_B64 = '${spkiB64}';`);
   const context = {window:{crypto:crypto.webcrypto},crypto:crypto.webcrypto,localStorage,atob,btoa,TextEncoder,TextDecoder,Uint8Array,JSON,Date,Number,Error,Math};
   vm.runInNewContext(source, context);
   const verified = await context.window.CamTechLicensing.verifyCode(code, payload.deviceId);
