@@ -67,9 +67,6 @@
         </div>
 
         <div class="flex items-center gap-2">
-          <button id="camtech-update-btn" class="btn btn-ghost btn-sm text-xs" onclick="checkCamTechUpdate()" title="البحث عن تحديث جديد">
-            <span data-icon="download" data-size="15"></span><span class="topbar-action-label">تحديث</span>
-          </button>
           <button id="topbar-sync-pill" class="btn btn-ghost btn-sm text-xs" onclick="if(window.SyncEngine) SyncEngine.syncAll({ silent: false })" title="حالة المزامنة والإنترنت — اضغط للمزامنة الآن">
             <span data-icon="sync" data-size="15"></span><span class="topbar-action-label">مزامنة</span>
           </button>
@@ -108,8 +105,8 @@
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="db-seed.js"></script>
   <script src="sync-engine.js"></script>
-  <script src="icons.js"></script>
   <script src="licensing.js"></script>
+  <script src="icons.js"></script>
   <script src="app.js"></script>
   <script src="modules-sales.js"></script>
   <script src="modules-projects.js"></script>
