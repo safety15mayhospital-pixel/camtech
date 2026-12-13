@@ -1,4 +1,4 @@
-const CACHE_NAME = 'camtech-v13';
+const CACHE_NAME = 'camtech-v8-phase9-secure-source';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -7,8 +7,8 @@ const STATIC_ASSETS = [
   '/enhancements.css',
   '/db-seed.js',
   '/sync-engine.js',
-  '/icons.js',
   '/licensing.js',
+  '/icons.js',
   '/app.js',
   '/modules-sales.js',
   '/modules-projects.js',
