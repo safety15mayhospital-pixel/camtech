@@ -156,7 +156,9 @@ window.CamTechTenant = (function () {
       let query = c.from('camtech_business_records')
         .select('company_id,branch_id,entity_type,record_id,payload,revision,is_deleted,created_at,updated_at')
         .eq('company_id', companyId).eq('branch_id', branchId)
-        .order('updated_at', { ascending: true })
+        // Stable key ordering prevents concurrent updates from shifting offset pages.
+        .order('entity_type', { ascending: true })
+        .order('record_id', { ascending: true })
         .range(offset, offset + pageSize - 1);
       if (entityType) query = query.eq('entity_type', String(entityType));
       if (updatedAfter) query = query.gt('updated_at', String(updatedAfter));
