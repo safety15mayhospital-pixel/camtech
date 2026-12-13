@@ -14,6 +14,8 @@ const checks = [
   ['branch list and creation are scoped by company', /from\('camtech_branches'\)/.test(source) && /eq\('company_id', companyId\)/.test(source)],
   ['branch assignments use authenticated user identity', /from\('camtech_member_branches'\)/.test(source) && /assigned_by: authData\.user\.id/.test(source)],
   ['branch membership is checked server-side', /rpc\('camtech_is_branch_member'/.test(source)],
+  ['business records can be read by company and branch', /function listBusinessRecords/.test(source) && /eq\('branch_id', branchId\)/.test(source)],
+  ['business records are written through revision-checked RPC', /function upsertBusinessRecord/.test(source) && /camtech_upsert_business_record/.test(source)],
   ['no service-role secret is embedded', !/service_role\s*[:=]\s*['"][^'"]+['"]/i.test(source)]
 ];
 for (const [name, ok] of checks) {
