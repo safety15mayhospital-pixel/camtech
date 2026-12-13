@@ -200,22 +200,32 @@ window.CamTechTenant = (function () {
     const entityTypes = ['items','bundles','customers','suppliers','technicians','accounts','invoices','quotations','projects','maintenanceTickets','amcContracts','purchases','expenses','treasuryTx','serialRegistry'];
     const remote = await listBusinessRecords(companyId, branchId);
     const remoteByKey = new Map(remote.map(row => [row.entity_type + ':' + row.record_id, row]));
-    const report = { localOnly: 0, cloudOnly: 0, identical: 0, conflicts: 0, invalidLocal: 0, deletedInCloud: 0, byType: {} };
+    const report = { localOnly: 0, cloudOnly: 0, identical: 0, conflicts: 0, invalidLocal: 0, invalidCollections: 0, duplicateLocalIds: 0, deletedInCloud: 0, byType: {} };
     for (const type of entityTypes) {
-      const localRows = Array.isArray(database[type]) ? database[type] : [];
+      const rawRows = database[type];
+      if (rawRows != null && !Array.isArray(rawRows)) report.invalidCollections++;
+      const localRows = Array.isArray(rawRows) ? rawRows : [];
       const localByKey = new Map();
+      const duplicateKeys = new Set();
       for (const record of localRows) {
         if (!record || typeof record !== 'object' || Array.isArray(record) || record.id == null || !String(record.id).trim()) {
           report.invalidLocal++;
           continue;
         }
-        localByKey.set(type + ':' + String(record.id), record);
+        const key = type + ':' + String(record.id);
+        if (localByKey.has(key)) {
+          duplicateKeys.add(key);
+          report.duplicateLocalIds++;
+          continue;
+        }
+        localByKey.set(key, record);
       }
-      const counts = { localOnly: 0, cloudOnly: 0, identical: 0, conflicts: 0, deletedInCloud: 0 };
-      const keys = new Set([...localByKey.keys(), ...[...remoteByKey.keys()].filter(key => key.startsWith(type + ':'))]);
+      const counts = { localOnly: 0, cloudOnly: 0, identical: 0, conflicts: 0, duplicateLocalIds: duplicateKeys.size, deletedInCloud: 0 };
+      const keys = new Set([...localByKey.keys(), ...duplicateKeys, ...[...remoteByKey.keys()].filter(key => key.startsWith(type + ':'))]);
       for (const key of keys) {
         const local = localByKey.get(key);
         const cloud = remoteByKey.get(key);
+        if (duplicateKeys.has(key)) { counts.conflicts++; report.conflicts++; continue; }
         if (!cloud) { counts.localOnly++; report.localOnly++; continue; }
         if (cloud.is_deleted) {
           if (local) { counts.conflicts++; report.conflicts++; }
