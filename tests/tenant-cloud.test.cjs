@@ -91,7 +91,7 @@ for (const [name, ok] of checks) {
   ];
   const cloudReport = await tenant.previewBranchSync({ items: [] }, 'company-1', 'branch-1');
   if (cloudReport.invalidCloud !== 1 || cloudReport.duplicateCloudRecords !== 1 || cloudReport.conflicts !== 1) {
-    throw new Error('Malformed and duplicate cloud records must be reported safely');
+    throw new Error('Malformed and duplicate cloud records must be reported safely: ' + JSON.stringify(cloudReport));
   }
   console.log('PASS runtime branch preview rejects unauthorized users and reports duplicate/malformed local data');
 })().catch(error => { console.error('FAIL runtime branch preview:', error); process.exitCode = 1; });
