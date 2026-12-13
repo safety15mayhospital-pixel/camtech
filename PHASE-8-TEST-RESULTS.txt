@@ -1,0 +1,17 @@
+CamTech V8 Phase 8 — Android build preparation test results
+Date: 2026-12-13
+
+PASS: node --check for all JavaScript/CJS files under play-store-web, admin-tools, and tests.
+PASS: node --test tests/*.test.cjs — 8 test files, 8 passed, 0 failed.
+PASS: Android workflow YAML parsed successfully; build-android job and 13 workflow steps detected.
+PASS: Android build configuration test — 17 assertions covering debug/release targets, Capacitor pin, signing secrets, signature verification, checksum output, app icons, RTL, manifest policy, and documentation.
+PASS: Existing Phase 7 regression tests — database encryption, backup encryption, cloud encryption, license issuer, PIN, Supabase SQL static checks, and user permission checks.
+PASS: PWA manifest JSON parsed after stripping the pre-existing UTF-8 BOM.
+
+NOT RUN: Android Gradle build locally; this environment has Java 21 and Node.js but no Android SDK or Gradle installation.
+NOT RUN: GitHub Actions workflow on the user's repository.
+NOT RUN: APK/AAB artifact generation and real release signing; no production Keystore or GitHub signing secrets were supplied.
+NOT RUN: Physical Android device testing, WebView compatibility, OAuth Android, upgrade migration, LAN sync, printing, and file sharing.
+
+Compatibility/security note:
+The current LAN sync implementation uses HTTP to a private LAN IP. The generated Android manifest keeps cleartext traffic enabled temporarily to preserve this existing behavior. This is a documented security trade-off; migrate the LAN server to HTTPS before disabling cleartext traffic for a hardened production build.

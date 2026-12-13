@@ -1,0 +1,10 @@
+CamTech V8 Phase 2 test results
+Date: 2026-12-13
+node --check all play-store-web/*.js: PASS
+node tests/pin-length.test.cjs: PASS
+node tests/database-encryption.test.cjs: PASS
+manifest.json UTF-8-sig JSON parse: PASS
+Real browser IndexedDB migration: NOT RUN
+Real user database migration: NOT RUN (no user database supplied)
+Android build/device test: NOT RUN
+Cloud/Supabase integration test: NOT RUN

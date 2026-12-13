@@ -1,0 +1,8 @@
+CamTech V8 — Phase 1 baseline test evidence
+Date: 2026-12-13
+node --check: 9/9 PASS
+PIN regression: PASS
+index.html local asset references: 15 checked, 0 missing
+manifest JSON: PASS after stripping UTF-8 BOM for parser
+Android build: NOT RUN (Gradle / Android SDK unavailable)
+Browser/device/cloud/two-device migration tests: NOT RUN

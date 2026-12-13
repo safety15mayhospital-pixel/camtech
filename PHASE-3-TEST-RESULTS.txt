@@ -1,0 +1,13 @@
+CamTech V8 Phase 3 test results
+Date: 2026-12-13
+node --check all play-store-web/*.js: PASS
+node tests/pin-length.test.cjs: PASS
+node tests/database-encryption.test.cjs: PASS
+node tests/backup-encryption.test.cjs: PASS
+manifest.json UTF-8-sig JSON parse: PASS
+Live Gmail send: NOT RUN
+Browser file share/File System Access: NOT RUN
+Real browser snapshot migration/restore: NOT RUN
+Real user database migration/restore: NOT RUN
+Android build/signing/device test: NOT RUN
+Cloud/local-server encryption test: NOT RUN; current transport paths remain plaintext

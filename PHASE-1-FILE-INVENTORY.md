@@ -1,0 +1,27 @@
+# File inventory and SHA-256
+
+- `.github/workflows/build-android.yml` — 2786 bytes — `e166180de311d74cb609d5aef96614230da8cfe0c8004705c60d1d174842f054`
+- `PHASE-1-AUDIT-REPORT-AR.md` — 5648 bytes — `c8440cec1f20c735e23826fbb73cfffa18f46ff1f4726db1754d536907265662`
+- `PHASE-1-TEST-RESULTS.txt` — 336 bytes — `88ae30861c20a11d4e0dba00e0843ca257c99b24887556c8511982cfd99c1372`
+- `SECURITY-REPAIR-NOTES-AR.md` — 10575 bytes — `7415cc13029a1151017e6d049821e8e79a7edfb8f34462933198958790bb5d79`
+- `play-store-web/_headers` — 222 bytes — `a6d47249bca5a1d3cd91ef1d8aa339f0583ba06b6cebec7666f6149be87ff7dc`
+- `play-store-web/app.js` — 54689 bytes — `ca1513636b85062659a76442589f83d4ebfdf03bb89d0754b92493f536cf2ab1`
+- `play-store-web/db-seed.js` — 2521 bytes — `1e53f11f4d939c0a7d5b52aa7711192c99caef29a8241c507c53d0e2d247fd76`
+- `play-store-web/enhancements.css` — 5528 bytes — `55916d5f7f04a187ee6cb9d8b8da073a0a9928e46ea9d36034dcd259b3a2e85a`
+- `play-store-web/icon-192.png` — 10555 bytes — `c44c427cb5f38db6fa1fc38365f591e6f80b921986a9b3c5bdc842f9ef80bcb4`
+- `play-store-web/icon-512.png` — 27993 bytes — `6bd15e315925311bc228cbf610d75ee7643a8b34289f93978216ee9975c3109d`
+- `play-store-web/icon-maskable-512.png` — 20802 bytes — `43d6799d1ff0858d4973fa15173870733123a1e521869da2319a9976ba9b4d77`
+- `play-store-web/icon.svg` — 678 bytes — `9b84b34b5d10d31838197ab1fa58ec092e55878c035c95b2b4f24cf6f6eb8322`
+- `play-store-web/icons.js` — 7257 bytes — `2c0d666def9514cb36e39b1b591d2c5e0319bc675e7a62970c6e924b352125b2`
+- `play-store-web/index.html` — 6936 bytes — `b384eb1eb71a502d87a0d8649c948ce6be06d70ef23521fc49e2b2964939103f`
+- `play-store-web/manifest.json` — 1395 bytes — `9c5192e32a824b29536aeb491061ce1ac00104b7385c26c7a85c6aed22e69d1d`
+- `play-store-web/modules-finance.js` — 69371 bytes — `36f926c4f586a0354b3f87193dfdb646852aba7445100cb437463c9c595372b7`
+- `play-store-web/modules-inventory.js` — 27051 bytes — `36070792e0ae688f415a248b4ba3f0d77482232fb2a47b746a0f4e965f9ee702`
+- `play-store-web/modules-projects.js` — 66355 bytes — `efad99841291d821da5631749b339acf95232383b78dae81a5f8cf8ca450eded`
+- `play-store-web/modules-sales.js` — 50848 bytes — `918bb9449905f1451832ab90bb1c9e5656f7462d9f2d9c7f9b0842923a89207f`
+- `play-store-web/privacy-policy.html` — 5154 bytes — `1562149196cb4f6a5cb4e51378a57931fa954635a92128af247ae8a732143ad0`
+- `play-store-web/screenshot-mobile-1.png` — 86451 bytes — `d9cf64b0bd70dea5ae15945e42d63fa5d185d2dfceb187888147a1b0e6928c66`
+- `play-store-web/styles.css` — 14825 bytes — `a4153e36cc57d82bf1131c8d8f36bfb2495ee3bc45e23d7b0daed0f19bde6f96`
+- `play-store-web/sw.js` — 1374 bytes — `66c406eca8958246a66e215ce2929ebbcf009d99f40fcc284fe98974d0c97354`
+- `play-store-web/sync-engine.js` — 47416 bytes — `cf78d78e5db1767301c4c7113de86d51adde1e03e20649d43fee84a1014b0385`
+- `tests/pin-length.test.cjs` — 1439 bytes — `46ea1ef62ce357b539188c1526ed5dbfdd928c5e9cb2139bc65696ca6e520112`
