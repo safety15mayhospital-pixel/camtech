@@ -29,3 +29,59 @@ for (const [name, ok] of checks) {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}`);
   if (!ok) process.exitCode = 1;
 }
+
+(async () => {
+  const storage = new Map([['camtech_supabase_public_config_v1', JSON.stringify({
+    url: 'https://example.supabase.co', anonKey: 'sb_publishable_test'
+  })]]);
+  let branchAllowed = false;
+  let cloudRows = [];
+  const mockClient = {
+    rpc: async (name) => {
+      if (name === 'camtech_is_branch_member') return { data: branchAllowed, error: null };
+      throw new Error('Unexpected RPC: ' + name);
+    },
+    from: (table) => {
+      if (table !== 'camtech_business_records') throw new Error('Unexpected table: ' + table);
+      const query = {
+        select() { return this; }, eq() { return this; }, order() { return this; },
+        range() { return this; },
+        then(resolve, reject) { return Promise.resolve({ data: cloudRows, error: null }).then(resolve, reject); }
+      };
+      return query;
+    }
+  };
+  const sandbox = {
+    window: { supabase: { createClient: () => mockClient } },
+    localStorage: {
+      getItem: key => storage.has(key) ? storage.get(key) : null,
+      setItem: (key, value) => storage.set(key, value),
+      removeItem: key => storage.delete(key)
+    },
+    URL, Promise, Map, Set, JSON, String, Number, Boolean, Object, Array, Error
+  };
+  vm.runInNewContext(source, sandbox);
+  const tenant = sandbox.window.CamTechTenant;
+  let denied = false;
+  try {
+    await tenant.previewBranchSync({ items: [] }, 'company-1', 'branch-1');
+  } catch (error) {
+    denied = /ليس لديك صلاحية/.test(error.message);
+  }
+  if (!denied) throw new Error('Preview must stop when branch membership is denied');
+  branchAllowed = true;
+  cloudRows = [];
+  const duplicateReport = await tenant.previewBranchSync({
+    items: [{ id: 'same' }, { id: 'same' }]
+  }, 'company-1', 'branch-1');
+  if (duplicateReport.duplicateLocalIds !== 1 || duplicateReport.conflicts !== 1) {
+    throw new Error('Duplicate local IDs must be reported as conflicts');
+  }
+  const malformedReport = await tenant.previewBranchSync({
+    items: { not: 'an array' }, customers: [null, { name: 'missing id' }]
+  }, 'company-1', 'branch-1');
+  if (malformedReport.invalidCollections !== 1 || malformedReport.invalidLocal !== 2) {
+    throw new Error('Malformed collections and records must be counted');
+  }
+  console.log('PASS runtime branch preview rejects unauthorized users and reports duplicate/malformed local data');
+})().catch(error => { console.error('FAIL runtime branch preview:', error); process.exitCode = 1; });
