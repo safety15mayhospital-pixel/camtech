@@ -140,7 +140,7 @@ function uid(prefix = 'ID') {
 function getActiveUser() {
   if (!APP.db) return { id: 'u_admin', name: 'المدير', role: 'admin' };
   const s = APP.db.settings || {};
-  return (APP.db.users || []).find(x => x.id === s.activeUserId) || (APP.db.users || [])[0] || { id: 'u_admin', name: 'المدير', role: 'admin' };
+  return (APP.db.users || []).find(x => x.id === s.activeUserId) || (APP.db.users || [])[0] || { id: 'u_missing', name: 'مستخدم غير معروف', role: 'none' };
 }
 
 function isAdmin() {
@@ -148,9 +148,17 @@ function isAdmin() {
 }
 
 function canAccess(viewId) {
-  const role = getActiveUser().role || 'admin';
+  const role = getActiveUser().role;
+  // Fail closed: unknown/malformed roles must never inherit administrator access.
+  if (!Object.prototype.hasOwnProperty.call(ROLE_ALLOWED_VIEWS, role)) return false;
   const allowed = ROLE_ALLOWED_VIEWS[role];
-  return !allowed || allowed.has(viewId);
+  return allowed === null || allowed.has(viewId);
+}
+
+function requireAdmin(actionLabel = 'تنفيذ هذا الإجراء') {
+  if (isAdmin()) return true;
+  showToast(`لا تملك صلاحية ${actionLabel}.`, 'error');
+  return false;
 }
 
 function showToast(message, type = 'info') {
@@ -183,6 +191,11 @@ function openModal(title, bodyHtml, footerHtml = '', size = '') {
 }
 
 function closeModal() {
+  // لا تسمح بإغلاق نافذة المصادقة أثناء بدء التشغيل قبل نجاح التحقق.
+  if ((window._mandatoryPinSetup || typeof window._startupAuthResolve === 'function') && !window._allowStartupAuthClose) {
+    if (typeof showToast === 'function') showToast('أدخل رمز PIN للمتابعة.', 'warning');
+    return;
+  }
   const root = document.getElementById('modal-root');
   root.classList.add('hidden');
   root.innerHTML = '';
@@ -310,6 +323,14 @@ function saveDb(immediate = false) {
 }
 
 async function initApp() {
+  if (window.SyncEngine) {
+    try {
+      await SyncEngine.unlockOrInitializeDatabaseVault();
+    } catch (error) {
+      alert((error && error.message ? error.message : 'تعذر فتح قاعدة البيانات المشفرة') + '\nأعد تحميل الصفحة وحاول مرة أخرى. لم يتم حذف البيانات.');
+      return;
+    }
+  }
   if (navigator.storage && navigator.storage.persist) {
     navigator.storage.persist().catch(() => {});
   }
@@ -374,6 +395,8 @@ async function initApp() {
   }
 
   normalizeDbStructure();
+  await migrateLegacyPinsAndRequireAdminSetup();
+  await requireStartupAuthentication();
   updateHeaderMeta();
   renderSidebar();
   navigateTo(APP.currentView);
@@ -603,55 +626,225 @@ function openSwitchUserModal() {
   `);
 }
 
+// User administration: role changes are restricted to an authenticated administrator.
+window.openUserEditor = function (userId = '') {
+  if (!requireAdmin('إدارة المستخدمين')) return;
+  const current = (APP.db.users || []).find(x => x.id === userId) || { id: '', name: '', role: 'cashier' };
+  openModal(userId ? 'تعديل مستخدم' : 'إضافة مستخدم', `
+    <div class="flex flex-col gap-3">
+      <div><label class="field-label">اسم المستخدم</label><input id="managed-user-name" maxlength="80" value="${esc(current.name)}" placeholder="الاسم الكامل"></div>
+      <div><label class="field-label">الدور والصلاحيات</label><select id="managed-user-role"><option value="admin" ${current.role === 'admin' ? 'selected' : ''}>مدير شامل</option><option value="cashier" ${current.role === 'cashier' ? 'selected' : ''}>مبيعات وكاشير</option><option value="tech" ${current.role === 'tech' ? 'selected' : ''}>مهندس / فني</option></select></div>
+      <p class="text-xs text-muted">يجب تعيين PIN مستقل لكل مستخدم قبل استخدام حسابه.</p>
+    </div>`,
+    `<button class="btn btn-primary" onclick="saveManagedUser('${esc(userId)}')">حفظ المستخدم</button>`);
+};
+window.saveManagedUser = function (userId = '') {
+  if (!requireAdmin('إدارة المستخدمين')) return;
+  const name = String(document.getElementById('managed-user-name')?.value || '').trim();
+  const role = String(document.getElementById('managed-user-role')?.value || '');
+  if (!name || name.length > 80) return showToast('أدخل اسماً صحيحاً للمستخدم.', 'error');
+  if (!Object.prototype.hasOwnProperty.call(ROLE_ALLOWED_VIEWS, role)) return showToast('الدور المحدد غير صالح.', 'error');
+  APP.db.users = Array.isArray(APP.db.users) ? APP.db.users : [];
+  const existing = APP.db.users.find(x => x.id === userId);
+  if (existing) {
+    if (existing.role === 'admin' && role !== 'admin' && APP.db.users.filter(x => x.role === 'admin').length <= 1) return showToast('لا يمكن سحب صلاحية آخر مدير بالنظام.', 'error');
+    existing.name = name; existing.role = role;
+  } else APP.db.users.push({ id: uid('USR'), name, role });
+  saveDb(); closeModal(); refreshCurrentView();
+  showToast(existing ? 'تم تحديث المستخدم.' : 'تم إنشاء المستخدم. عيّن له PIN الآن.', 'success');
+};
+window.setUserPin = function (userId) {
+  if (!requireAdmin('إدارة رموز PIN')) return;
+  const user = (APP.db.users || []).find(x => x.id === userId);
+  if (!user) return showToast('المستخدم غير موجود.', 'error');
+  openSetPinModal(user, false);
+};
+window.deleteManagedUser = function (userId) {
+  if (!requireAdmin('حذف المستخدمين')) return;
+  const users = APP.db.users || []; const user = users.find(x => x.id === userId);
+  if (!user) return;
+  if (user.id === 'u_admin') return showToast('لا يمكن حذف حساب المدير الأساسي.', 'error');
+  if (user.id === (APP.db.settings || {}).activeUserId) return showToast('لا يمكن حذف المستخدم النشط. بدّل إلى حساب مدير آخر أولاً.', 'error');
+  if (user.role === 'admin' && users.filter(x => x.role === 'admin').length <= 1) return showToast('لا يمكن حذف آخر مدير بالنظام.', 'error');
+  if (!window.confirm(`تأكيد حذف المستخدم «${user.name}»؟`)) return;
+  APP.db.users = users.filter(x => x.id !== userId);
+  saveDb(); refreshCurrentView(); showToast('تم حذف المستخدم.', 'success');
+};
+
+// PIN security: PBKDF2-SHA-256 with a unique random salt per user.
+const PIN_HASH_ITERATIONS = 310000;
+
+function bytesToHex(bytes) {
+  return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function hexToBytes(hex) {
+  if (!/^(?:[0-9a-f]{2})+$/i.test(String(hex || ''))) return new Uint8Array();
+  return new Uint8Array(String(hex).match(/.{2}/g).map(x => parseInt(x, 16)));
+}
+
+async function derivePinHash(pin, saltHex, iterations = PIN_HASH_ITERATIONS) {
+  if (!window.crypto || !crypto.subtle || !crypto.getRandomValues) {
+    throw new Error('يتطلب تأمين PIN متصفحاً آمناً يدعم WebCrypto (HTTPS أو localhost).');
+  }
+  const salt = saltHex ? hexToBytes(saltHex) : crypto.getRandomValues(new Uint8Array(16));
+  const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(String(pin)), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations, hash: 'SHA-256' }, material, 256);
+  return { algorithm: 'PBKDF2-SHA-256', iterations, length: String(pin).length, salt: bytesToHex(salt), hash: bytesToHex(new Uint8Array(bits)) };
+}
+
+async function verifyPinHash(pin, record) {
+  if (!record || record.algorithm !== 'PBKDF2-SHA-256' || !record.salt || !record.hash) return false;
+  const iterations = Number(record.iterations);
+  const saltBytes = hexToBytes(record.salt);
+  const expectedHash = hexToBytes(record.hash);
+  // رفض السجلات التالفة أو ذات كلفة اشتقاق غير محدودة قبل تشغيل PBKDF2.
+  if (!Number.isInteger(iterations) || iterations < 100000 || iterations > 1000000) return false;
+  if (saltBytes.length !== 16 || expectedHash.length !== 32) return false;
+  const derived = await derivePinHash(pin, record.salt, iterations);
+  const actualHash = hexToBytes(derived.hash);
+  let diff = 0;
+  for (let i = 0; i < actualHash.length; i++) diff |= actualHash[i] ^ expectedHash[i];
+  return diff === 0;
+}
+
+function validNewPin(pin) {
+  return /^\d{4,12}$/.test(String(pin || ''));
+}
+
+// طول PIN محفوظ داخل سجل التجزئة؛ hash نفسه كائن وليس نص PIN.
+// التحقق من المجال يمنع بيانات تالفة من تعطيل شاشة الدخول.
+function getPinLength(user) {
+  const length = Number(user && user.pinHash && user.pinHash.length);
+  return Number.isInteger(length) && length >= 4 && length <= 12 ? length : 4;
+}
+
+function openSetPinModal(u, firstSetup = false) {
+  openModal(firstSetup ? 'تأمين حساب المدير' : `إنشاء رمز PIN — ${u.name}`, `
+    <div class="flex flex-col gap-3">
+      <p class="text-sm text-sub">${firstSetup ? 'تم إيقاف رمز المدير الافتراضي. أنشئ رمزاً جديداً من 4 إلى 12 رقماً للمتابعة.' : 'أنشئ رمز PIN من 4 إلى 12 رقماً لهذا المستخدم.'}</p>
+      <div><label class="field-label">رمز PIN الجديد</label><input id="new-pin-value" type="password" inputmode="numeric" autocomplete="new-password" maxlength="12" placeholder="4 إلى 12 رقماً"></div>
+      <div><label class="field-label">تأكيد رمز PIN</label><input id="new-pin-confirm" type="password" inputmode="numeric" autocomplete="new-password" maxlength="12" placeholder="أعد إدخال الرمز"></div>
+      <div id="new-pin-error" class="text-xs" style="color:#ef4444;display:none"></div>
+    </div>
+  `, `<button class="btn btn-primary" onclick="saveNewUserPin('${esc(u.id)}', ${firstSetup ? 'true' : 'false'})">حفظ الرمز</button>`, 'lg');
+}
+
+window.saveNewUserPin = async function (userId, firstSetup) {
+  const u = (APP.db.users || []).find(x => x.id === userId);
+  const pin = document.getElementById('new-pin-value')?.value || '';
+  const confirmPin = document.getElementById('new-pin-confirm')?.value || '';
+  const err = document.getElementById('new-pin-error');
+  const fail = message => { if (err) { err.textContent = message; err.style.display = 'block'; } };
+  if (!u) return;
+  if (!validNewPin(pin)) return fail('يجب أن يكون الرمز من 4 إلى 12 رقماً.');
+  if (pin !== confirmPin) return fail('الرمزان غير متطابقين.');
+  try {
+    u.pinHash = await derivePinHash(pin);
+    delete u.pin;
+    saveDb(true);
+    if (firstSetup) showToast('تم تأمين حساب المدير. احتفظ بالرمز في مكان آمن.', 'success');
+    else showToast('تم حفظ رمز PIN للمستخدم.', 'success');
+    if (firstSetup) window._mandatoryPinSetup = false;
+    if (firstSetup || window._startupAuthPending) {
+      window._startupAuthPending = false;
+      completeUserSwitch(u);
+    } else if (window._pinTargetUser && window._pinTargetUser.id === u.id) {
+      // إنشاء PIN أثناء تبديل الحساب يجب أن ينهي التبديل بعد الحفظ.
+      completeUserSwitch(u);
+    } else {
+      closeModal();
+    }
+    if (typeof refreshCurrentView === 'function') refreshCurrentView();
+  } catch (e) {
+    fail(e && e.message ? e.message : 'تعذر إنشاء رمز PIN الآمن.');
+  }
+};
+
+async function migrateLegacyPinsAndRequireAdminSetup() {
+  const users = APP.db.users || [];
+  const admin = users.find(u => u.id === 'u_admin') || users.find(u => u.role === 'admin');
+  let changed = false;
+  for (const u of users) {
+    if (u.pinHash) { if (Object.prototype.hasOwnProperty.call(u, 'pin')) { delete u.pin; changed = true; } continue; }
+    if (u.pin && !(u === admin && String(u.pin) === '1234')) {
+      try { u.pinHash = await derivePinHash(String(u.pin)); delete u.pin; changed = true; }
+      catch (e) { console.error('PIN migration failed', e); }
+    }
+  }
+  if (changed) saveDb(true);
+  if (admin && (!admin.pinHash || admin.pin === '1234')) {
+    window._mandatoryPinSetup = true;
+    await new Promise(resolve => {
+      openSetPinModal(admin, true);
+      const original = window.saveNewUserPin;
+      window.saveNewUserPin = async function (id, firstSetup) {
+        await original(id, firstSetup);
+        if (admin.pinHash) resolve();
+      };
+    });
+  }
+}
+
+async function requireStartupAuthentication() {
+  const users = APP.db.users || [];
+  const active = users.find(u => u.id === (APP.db.settings || {}).activeUserId) || users[0];
+  if (!active) return;
+  await new Promise(resolve => {
+    window._startupAuthResolve = resolve;
+    if (active.pinHash) openPinModal(active);
+    else {
+      window._startupAuthPending = true;
+      openSetPinModal(active, false);
+    }
+  });
+}
+
 function switchUser(userId) {
   const u = (APP.db.users || []).find(x => x.id === userId);
   if (!u) return;
-  if (!u.pin) {
-    completeUserSwitch(u);
-    return;
-  }
+  if (!u.pinHash && !u.pin) { window._pinTargetUser = u; openSetPinModal(u, false); return; }
+  if (u.pin && !u.pinHash) { window._pinTargetUser = u; openSetPinModal(u, false); return; }
   openPinModal(u);
 }
 
 function openPinModal(u) {
   window._pinEntry = '';
   window._pinTargetUser = u;
-  const maxLen = Math.max(4, String(u.pin).length);
+  const maxLen = getPinLength(u);
   openModal(`أدخل رمز PIN — ${u.name}`, `
     <div class="pin-pad-wrap text-center">
       <div class="text-xs text-sub">أدخل رمز المرور المكون من ${maxLen} أرقام</div>
-      <div id="pin-dots-box" class="pin-dots">
-        ${Array.from({ length: maxLen }, () => `<span class="pin-dot"></span>`).join('')}
-      </div>
+      <div id="pin-dots-box" class="pin-dots">${Array.from({ length: maxLen }, () => `<span class="pin-dot"></span>`).join('')}</div>
       <div class="pin-grid">
-        ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button type="button" class="pin-key" onclick="pressPinKey('${n}')">${n}</button>`).join('')}
+        ${[1,2,3,4,5,6,7,8,9].map(n => `<button type="button" class="pin-key" onclick="pressPinKey('${n}')">${n}</button>`).join('')}
         <button type="button" class="pin-key text-xs" onclick="pressPinKey('clear')">مسح</button>
         <button type="button" class="pin-key" onclick="pressPinKey('0')">0</button>
         <button type="button" class="pin-key text-xs" onclick="pressPinKey('back')">⌫</button>
       </div>
     </div>
-  `, `<button class="btn btn-ghost" onclick="openSwitchUserModal()">رجوع</button>`);
+  `, typeof window._startupAuthResolve === 'function'
+    ? ''
+    : `<button class="btn btn-ghost" onclick="openSwitchUserModal()">رجوع</button>`);
 }
 
 window.pressPinKey = function (k) {
   const u = window._pinTargetUser;
   if (!u) return;
-  const targetLen = String(u.pin).length;
+  const targetLen = getPinLength(u);
   if (k === 'clear') window._pinEntry = '';
   else if (k === 'back') window._pinEntry = window._pinEntry.slice(0, -1);
-  else if (window._pinEntry.length < targetLen) window._pinEntry += k;
-
+  else if (/^\d$/.test(String(k)) && window._pinEntry.length < targetLen) window._pinEntry += k;
   const dots = document.querySelectorAll('#pin-dots-box .pin-dot');
   dots.forEach((d, idx) => d.classList.toggle('filled', idx < window._pinEntry.length));
-
-  if (window._pinEntry.length === targetLen) {
-    if (window._pinEntry === String(u.pin)) {
-      completeUserSwitch(u);
-    } else {
-      window._pinEntry = '';
-      dots.forEach(d => d.classList.remove('filled'));
-      showToast('رمز PIN غير صحيح!', 'error');
-    }
+  if (window._pinEntry.length === targetLen && !window._pinVerifying) {
+    window._pinVerifying = true;
+    const entered = window._pinEntry;
+    verifyPinHash(entered, u.pinHash).then(ok => {
+      if (window._pinTargetUser !== u) return;
+      if (ok) { window._pinEntry = ''; completeUserSwitch(u); }
+      else { window._pinEntry = ''; dots.forEach(d => d.classList.remove('filled')); showToast('رمز PIN غير صحيح!', 'error'); }
+    }).catch(e => { window._pinEntry = ''; dots.forEach(d => d.classList.remove('filled')); showToast(e.message || 'تعذر التحقق من PIN', 'error'); }).finally(() => { window._pinVerifying = false; });
   }
 };
 
@@ -660,7 +853,16 @@ function completeUserSwitch(u) {
   saveDb();
   updateHeaderMeta();
   renderSidebar();
-  closeModal();
+  if (typeof window._startupAuthResolve === 'function') {
+    const resolveStartup = window._startupAuthResolve;
+    window._startupAuthResolve = null;
+    window._allowStartupAuthClose = true;
+    closeModal();
+    window._allowStartupAuthClose = false;
+    resolveStartup();
+  } else {
+    closeModal();
+  }
   if (!canAccess(APP.currentView)) navigateTo('dashboard');
   else refreshCurrentView();
   showToast(`مرحباً ${u.name}`, 'success');
@@ -691,89 +893,43 @@ function recordTreasuryTx(type, accountId, amount, category, ref, note) {
   });
 }
 
-
-window.CAMTECH_APP_VERSION = '1.0.1';
-window.checkCamTechUpdate = async function (silent = false) {
-  const button = document.getElementById('camtech-update-btn');
-  if (button) { button.disabled = true; button.textContent = 'فحص التحديث...'; }
-  try {
-    const response = await fetch('https://api.github.com/repos/safety15mayhospital-pixel/camtech/releases/latest', {
-      cache: 'no-store',
-      headers: { 'Accept': 'application/vnd.github+json' }
-    });
-    if (response.status === 404) {
-      if (!silent) showToast('لا يوجد إصدار تحديث منشور حتى الآن', 'info');
-      return;
-    }
-    if (!response.ok) throw new Error('تعذر الاتصال بخدمة التحديث');
-    const release = await response.json();
-    const latest = String(release.tag_name || '').replace(/^v/i, '');
-    const current = String(window.CAMTECH_APP_VERSION || '1.0.0');
-    const parts = value => value.split('.').map(x => Number.parseInt(x, 10) || 0);
-    const newer = (() => {
-      const x = parts(latest), y = parts(current);
-      for (let i = 0; i < Math.max(x.length, y.length); i++) {
-        if ((x[i] || 0) > (y[i] || 0)) return true;
-        if ((x[i] || 0) < (y[i] || 0)) return false;
-      }
-      return false;
-    })();
-    if (!newer) {
-      if (!silent) showToast('تطبيقك محدث بالفعل — الإصدار ' + current, 'success');
-      return;
-    }
-    const apk = (release.assets || []).find(asset => asset.name === 'CamTech.apk');
-    const downloadUrl = apk ? apk.browser_download_url : release.html_url;
-    window._camtechUpdateDownloadUrl = downloadUrl;
-    const safeVersion = esc(latest);
-    openModal('يتوفر تحديث جديد لـ CamTech', `
-      <div class="text-sm" style="line-height:1.9">
-        <p>الإصدار المثبت: <b>${esc(current)}</b></p>
-        <p>الإصدار الجديد: <b>${safeVersion}</b></p>
-        <p class="text-muted">احتفظ بنسخة احتياطية من بياناتك قبل التحديث. سيطلب Android تأكيد تثبيت الإصدار الجديد.</p>
-      </div>
-    `, `
-      <button class="btn btn-ghost" onclick="closeModal()">لاحقاً</button>
-      <button class="btn btn-primary" onclick="window.open(window._camtechUpdateDownloadUrl, '_blank', 'noopener'); closeModal();">تحميل التحديث</button>
-    `);
-  } catch (error) {
-    if (!silent) showToast(error.message || 'تعذر فحص التحديثات حالياً', 'error');
-  } finally {
-    if (button) { button.disabled = false; button.innerHTML = '<span data-icon="download" data-size="15"></span><span class="topbar-action-label">تحديث</span>'; if (window.hydrateStaticIcons) window.hydrateStaticIcons(); }
-  }
-};
-
 window.addEventListener('DOMContentLoaded', initApp);
-// Windows desktop uses electron-updater in the Electron main process.
-const CAMTECH_IS_ELECTRON = typeof navigator !== 'undefined' && /Electron/i.test(navigator.userAgent || '');
-if (!CAMTECH_IS_ELECTRON) {
-  window.addEventListener('load', () => setTimeout(() => window.checkCamTechUpdate(true), 6500));
-}
 
 
-// ==================== Trial period and signed device licensing ====================
+// ==================== نظام الفترة التجريبية (3 أيام) والتفعيل بكود الجهاز ====================
 const TRIAL_DURATION_MS = 3 * 24 * 60 * 60 * 1000;
 const TRIAL_START_KEY = 'camtech_trial_start_v1';
 const TRIAL_END_KEY = 'camtech_trial_end_v1';
+const TRIAL_UNLOCK_KEY = 'camtech_trial_unlocked_v1';
 const DEVICE_ID_KEY = 'camtech_device_id_v1';
+// لا يوجد تحقق ترخيص آمن داخل تطبيق الويب وحده؛ يلزم خادم يتحقق من التراخيص.
 let trialCheckTimer = null;
-let activeSignedLicense = false;
 
 function getDeviceId() {
   let id = localStorage.getItem(DEVICE_ID_KEY);
   if (id && /^CT-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(id)) return id;
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let raw = '';
-  const arr = new Uint8Array(8);
-  crypto.getRandomValues(arr);
-  for (let i = 0; i < 8; i++) raw += chars[arr[i] % chars.length];
+  try {
+    const arr = new Uint8Array(8);
+    crypto.getRandomValues(arr);
+    for (let i = 0; i < 8; i++) raw += chars[arr[i] % chars.length];
+  } catch (_) {
+    for (let i = 0; i < 8; i++) raw += chars[Math.floor(Math.random() * chars.length)];
+  }
   id = `CT-${raw.slice(0, 4)}-${raw.slice(4, 8)}`;
   localStorage.setItem(DEVICE_ID_KEY, id);
   return id;
 }
 
+function generateExpectedActivationCode() {
+  // لا تُنشأ أكواد التفعيل داخل العميل؛ أي سر داخل JavaScript يمكن استخراجه.
+  return null;
+}
+
 function getTrialState() {
-  if (activeSignedLicense) return { unlocked: true, expired: false, remainingMs: Infinity };
+  // Legacy unlock flag is intentionally not trusted: a client-side boolean is forgeable.
+  if (localStorage.getItem(TRIAL_UNLOCK_KEY) === '1') localStorage.removeItem(TRIAL_UNLOCK_KEY);
   const now = Date.now();
   let end = Number(localStorage.getItem(TRIAL_END_KEY) || 0);
   if (!end || Number.isNaN(end)) {
@@ -803,26 +959,19 @@ function copyDeviceId() {
 }
 
 async function submitTrialActivation() {
-  const input = document.getElementById('trial-activation-input');
   const errEl = document.getElementById('trial-activation-error');
-  const code = (input ? input.value : '').trim();
-  const deviceId = getDeviceId();
+  const input = document.getElementById('trial-activation-input');
   try {
-    if (!window.CamTechLicensing) throw new Error('وحدة التحقق من الترخيص غير محملة');
-    const result = await window.CamTechLicensing.activate(code, deviceId);
-    activeSignedLicense = Boolean(result && result.valid);
-    if (!activeSignedLicense) throw new Error('تعذر التحقق من الترخيص');
-    const lockEl = document.getElementById('camtech-trial-lock');
-    if (lockEl) lockEl.remove();
-    const bannerEl = document.getElementById('camtech-trial-banner');
-    if (bannerEl) bannerEl.remove();
-    if (trialCheckTimer) clearInterval(trialCheckTimer);
-    if (typeof showToast === 'function') showToast('تم التحقق من الترخيص وتفعيل الجهاز بنجاح!', 'success');
+    if (!window.CamTechLicensing) throw new Error('مكون التراخيص غير محمل');
+    const result = await CamTechLicensing.activate(input ? input.value : '', getDeviceId());
+    if (errEl) errEl.style.display = 'none';
+    const lock = document.getElementById('camtech-trial-lock'); if (lock) lock.remove();
+    const banner = document.getElementById('camtech-trial-banner'); if (banner) banner.remove();
+    if (typeof showToast === 'function') showToast(result.grace ? 'تم التفعيل — الاشتراك في فترة السماح' : 'تم تفعيل الترخيص بنجاح', 'success');
+    checkTrialStatus();
   } catch (error) {
-    if (errEl) {
-      errEl.textContent = error && error.message ? error.message : 'كود الترخيص غير صالح';
-      errEl.style.display = 'block';
-    }
+    if (errEl) { errEl.textContent = error.message || 'تعذر التحقق من الترخيص'; errEl.style.display = 'block'; }
+    if (typeof showToast === 'function') showToast(error.message || 'فشل التفعيل', 'error');
   }
 }
 
@@ -841,14 +990,14 @@ function renderTrialLockOverlay(allowClose = false) {
     <div style="background:var(--surface,#111a27);color:var(--text,#f8fafc);border:1px solid rgba(59,130,246,0.35);border-radius:16px;max-width:440px;width:100%;padding:24px;box-shadow:0 20px 50px rgba(0,0,0,0.5);text-align:center;">
       <div style="font-size:20px;font-weight:800;margin-bottom:8px;">${allowClose ? 'تفعيل النسخة الكاملة — CamTech' : 'انتهت الفترة التجريبية المجانية (3 أيام)'}</div>
       <p style="font-size:13px;opacity:0.85;line-height:1.7;margin-bottom:14px;">
-        ${allowClose ? 'أرسل كود الجهاز للدعم الفني للحصول على كود التفعيل الخاص بجهازك:' : 'شكراً لتجربتك برنامج CamTech. لمتابعة العمل والحفاظ على جميع بياناتك، أرسل كود الجهاز للدعم ثم أدخل كود التفعيل:'}
+        ${allowClose ? 'خدمة التفعيل الآمن تحتاج إلى خادم ترخيص. احتفظ بكود الجهاز للتواصل مع الدعم:' : 'شكراً لتجربتك برنامج CamTech. خدمة التفعيل الآمن قيد التجهيز؛ بياناتك المحلية لا تُحذف عند انتهاء الفترة التجريبية.'}
       </p>
       <div style="background:rgba(15,23,42,0.85);border:1px dashed rgba(59,130,246,0.5);border-radius:10px;padding:10px 12px;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;">
         <span style="font-size:12px;opacity:0.75;">كود الجهاز:</span>
         <input id="trial-device-id-box" type="text" readonly value="${deviceId}" dir="ltr" style="background:transparent;border:none;color:#38bdf8;font-weight:800;font-size:15px;letter-spacing:1px;width:155px;text-align:center;outline:none;">
         <button type="button" onclick="copyDeviceId()" style="background:rgba(56,189,248,0.18);color:#38bdf8;border:1px solid rgba(56,189,248,0.4);border-radius:8px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer;">نسخ</button>
       </div>
-      <input id="trial-activation-input" type="text" dir="ltr" placeholder="أدخل كود الترخيص الموقع" style="width:100%;padding:12px;border-radius:10px;border:1px solid rgba(148,163,184,0.35);background:rgba(15,23,42,0.7);color:#fff;font-size:15px;text-align:center;margin-bottom:10px;box-sizing:border-box;">
+      <input id="trial-activation-input" type="text" dir="ltr" placeholder="خدمة التفعيل الآمن غير متاحة حالياً" style="width:100%;padding:12px;border-radius:10px;border:1px solid rgba(148,163,184,0.35);background:rgba(15,23,42,0.7);color:#fff;font-size:15px;text-align:center;margin-bottom:10px;box-sizing:border-box;">
       <div id="trial-activation-error" style="display:none;color:#f87171;font-size:13px;margin-bottom:10px;"></div>
       <div style="display:flex;gap:8px;justify-content:center;">
         <button type="button" onclick="submitTrialActivation()" style="flex:1;padding:11px 16px;border-radius:10px;border:none;background:#2563eb;color:#fff;font-weight:700;font-size:14px;cursor:pointer;">تفعيل البرنامج</button>
@@ -877,7 +1026,15 @@ function renderTrialBanner(remainingMs) {
   banner.innerHTML = `<span>متبقي: <strong>${days}</strong> يوم و<strong>${hours}</strong> ساعة</span><button type="button" onclick="openTrialActivationModal()" style="background:#2563eb;color:#fff;border:none;border-radius:999px;padding:3px 10px;font-size:11px;font-weight:700;cursor:pointer;">تفعيل</button>`;
 }
 
-function checkTrialStatus() {
+async function checkTrialStatus() {
+  if (window.CamTechLicensing) {
+    const license = await CamTechLicensing.current(getDeviceId());
+    if (license.valid) {
+      const lock = document.getElementById('camtech-trial-lock'); if (lock) lock.remove();
+      const banner = document.getElementById('camtech-trial-banner'); if (banner) banner.remove();
+      return;
+    }
+  }
   const st = getTrialState();
   if (st.unlocked) {
     const b = document.getElementById('camtech-trial-banner');
@@ -893,22 +1050,11 @@ function checkTrialStatus() {
   }
 }
 
-async function initTrialGuard() {
-  const deviceId = getDeviceId();
-  activeSignedLicense = false;
-  if (window.CamTechLicensing) {
-    const result = await window.CamTechLicensing.current(deviceId);
-    activeSignedLicense = Boolean(result && result.valid);
-  }
+function initTrialGuard() {
+  getDeviceId();
   checkTrialStatus();
   if (trialCheckTimer) clearInterval(trialCheckTimer);
-  trialCheckTimer = setInterval(async () => {
-    if (window.CamTechLicensing) {
-      const result = await window.CamTechLicensing.current(deviceId);
-      activeSignedLicense = Boolean(result && result.valid);
-    }
-    checkTrialStatus();
-  }, 60000);
+  trialCheckTimer = setInterval(checkTrialStatus, 60000);
 }
 
 
@@ -926,8 +1072,8 @@ function getAutoSnapshots() {
   }
 }
 
-function runDailyAutoSnapshot(force = false) {
-  if (!APP || !APP.db) return false;
+async function runDailyAutoSnapshot(force = false) {
+  if (!APP || !APP.db || !window.SyncEngine || !SyncEngine.isDatabaseVaultReady()) return false;
   const today = new Date().toISOString().slice(0, 10);
   let snaps = getAutoSnapshots();
   const existingIdx = snaps.findIndex(s => s.date === today);
@@ -936,16 +1082,23 @@ function runDailyAutoSnapshot(force = false) {
     const lastMs = Date.parse(snaps[existingIdx].savedAt || '') || 0;
     if (Date.now() - lastMs < 30 * 60 * 1000) return false;
   }
+  // ترحيل لقطات الإصدارات السابقة إلى صيغة مشفرة قبل حفظ اللقطة الجديدة.
+  for (const oldSnap of snaps) {
+    if (oldSnap && oldSnap.data && !SyncEngine.isEncryptedBackup(oldSnap.data)) {
+      oldSnap.data = await SyncEngine.encryptBackupEnvelope(oldSnap.data);
+    }
+  }
   const entry = {
     date: today,
     savedAt: new Date().toISOString(),
     invoicesCount: (APP.db.invoices || []).length,
     itemsCount: (APP.db.items || []).length,
-    data: APP.db
+    data: await SyncEngine.encryptBackupEnvelope(APP.db)
   };
   if (existingIdx !== -1) snaps[existingIdx] = entry;
   else snaps.unshift(entry);
-  snaps = snaps.slice(0, 365);
+  // الاحتفاظ بآخر 7 أيام فقط لتقليل استهلاك مساحة التخزين المحلية.
+  snaps = snaps.slice(0, 7);
   while (snaps.length > 0) {
     try {
       localStorage.setItem(AUTO_SNAPSHOTS_KEY, JSON.stringify(snaps));
@@ -957,17 +1110,22 @@ function runDailyAutoSnapshot(force = false) {
   return false;
 }
 
-function restoreAutoSnapshot(dateStr) {
+async function restoreAutoSnapshot(dateStr) {
   const snaps = getAutoSnapshots();
   const snap = snaps.find(s => s.date === dateStr);
   if (!snap || !snap.data) return showToast('النسخة غير متوفرة', 'error');
-  openModal('استرجاع نسخة تلقائية', `هل تريد استرجاع نسخة يوم <strong>${esc(dateStr)}</strong>؟<br><span class="text-xs text-muted">سيتم استبدال البيانات الحالية بهذه النسخة.</span>`, () => {
-    APP.db = JSON.parse(JSON.stringify(snap.data));
-    normalizeDbStructure();
-    saveDb(true);
-    closeModal();
-    refreshCurrentView();
-    showToast('تم استرجاع نسخة يوم ' + dateStr + ' بنجاح', 'success');
+  openModal('استرجاع نسخة تلقائية', `هل تريد استرجاع نسخة يوم <strong>${esc(dateStr)}</strong>؟<br><span class="text-xs text-muted">سيتم استبدال البيانات الحالية بهذه النسخة.</span>`, async () => {
+    try {
+      const restored = SyncEngine.isEncryptedBackup(snap.data)
+        ? await SyncEngine.decryptBackupEnvelope(snap.data)
+        : JSON.parse(JSON.stringify(snap.data)); // توافق رجعي مع اللقطات القديمة قبل ترحيلها.
+      APP.db = restored;
+      normalizeDbStructure();
+      await saveDb(true);
+      closeModal();
+      refreshCurrentView();
+      showToast('تم استرجاع نسخة يوم ' + dateStr + ' بنجاح', 'success');
+    } catch (err) { showToast('فشل استرجاع النسخة: ' + err.message, 'error'); }
   }, 'استرجاع النسخة', 'btn-primary');
 }
 
@@ -1006,6 +1164,7 @@ const GOOGLE_OAUTH_CLIENT_ID = '1031921592253-rs175eu9fbqa2a49j77vh90e1i7j9oju.a
 const GMAIL_EMAIL_KEY = 'camtech_gmail_oauth_email_v1';
 const GMAIL_PENDING_KEY = 'camtech_gmail_pending_v1';
 const GMAIL_LAST_SENT_KEY = 'camtech_gmail_last_sent_v1';
+const GMAIL_AUTO_CONSENT_KEY = 'camtech_gmail_auto_consent_v1';
 let gmailAccessToken = '';
 let gmailTokenExpiry = 0;
 let gmailDebounceTimer = null;
@@ -1049,7 +1208,7 @@ function connectClientGmail(silent = false) {
         showToast('تم ربط حساب Gmail بنجاح للنسخ التلقائي!', 'success');
         if (typeof refreshCurrentView === 'function') refreshCurrentView();
       }
-      if (localStorage.getItem(GMAIL_PENDING_KEY) === '1') {
+      if (localStorage.getItem(GMAIL_PENDING_KEY) === '1' && localStorage.getItem(GMAIL_AUTO_CONSENT_KEY) === '1') {
         flushGmailAutoBackup();
       }
     }
@@ -1093,8 +1252,9 @@ async function flushGmailAutoBackup(manual = false) {
   gmailSending = true;
   try {
     const today = new Date().toISOString().slice(0, 10);
-    const filename = `camtech_backup_${today}.json`;
-    const jsonB64 = utf8ToBase64(JSON.stringify(APP.db, null, 2));
+    const filename = `camtech_encrypted_backup_${today}.json`;
+    const backupEnvelope = await SyncEngine.encryptBackupEnvelope(APP.db);
+    const jsonB64 = utf8ToBase64(JSON.stringify(backupEnvelope, null, 2));
     const boundary = 'camtech_boundary_' + Date.now();
     const subject = '=?UTF-8?B?' + utf8ToBase64(`نسخة احتياطية تلقائية - CamTech (${today})`) + '?=';
     const summaryText = `نسخة احتياطية تلقائية من برنامج CamTech\nالتاريخ: ${new Date().toLocaleString('ar-EG')}\nالأصناف: ${(APP.db.items || []).length}\nالفواتير: ${(APP.db.invoices || []).length}`;
@@ -1145,7 +1305,18 @@ async function flushGmailAutoBackup(manual = false) {
   }
 }
 
+function setGmailAutoBackupConsent(enabled) {
+  if (enabled) localStorage.setItem(GMAIL_AUTO_CONSENT_KEY, '1');
+  else {
+    localStorage.removeItem(GMAIL_AUTO_CONSENT_KEY);
+    localStorage.removeItem(GMAIL_PENDING_KEY);
+    if (gmailDebounceTimer) clearTimeout(gmailDebounceTimer);
+  }
+  showToast(enabled ? 'تم تفعيل النسخ التلقائي إلى Gmail بموافقتك' : 'تم إيقاف النسخ التلقائي إلى Gmail', 'info');
+}
+
 function queueGmailAutoBackup() {
+  if (localStorage.getItem(GMAIL_AUTO_CONSENT_KEY) !== '1') return;
   if (!localStorage.getItem(GMAIL_EMAIL_KEY)) return;
   localStorage.setItem(GMAIL_PENDING_KEY, '1');
   if (gmailDebounceTimer) clearTimeout(gmailDebounceTimer);
@@ -1155,7 +1326,7 @@ function queueGmailAutoBackup() {
 }
 
 window.addEventListener('online', () => {
-  if (localStorage.getItem(GMAIL_PENDING_KEY) === '1') {
+  if (localStorage.getItem(GMAIL_PENDING_KEY) === '1' && localStorage.getItem(GMAIL_AUTO_CONSENT_KEY) === '1') {
     setTimeout(() => flushGmailAutoBackup(false), 3000);
   }
 });
