@@ -179,6 +179,51 @@ window.CamTechTenant = (function () {
     return Array.isArray(data) ? data[0] : data;
   }
 
+  function stableJson(value) {
+    if (Array.isArray(value)) return '[' + value.map(stableJson).join(',') + ']';
+    if (value && typeof value === 'object') {
+      return '{' + Object.keys(value).sort().map(key => JSON.stringify(key) + ':' + stableJson(value[key])).join(',') + '}';
+    }
+    return JSON.stringify(value);
+  }
+
+  async function previewBranchSync(database, companyId, branchId) {
+    if (!database || typeof database !== 'object' || Array.isArray(database)) throw new Error('قاعدة البيانات المحلية غير صالحة');
+    if (!companyId || !branchId) throw new Error('اختر الشركة والفرع أولاً');
+    const entityTypes = ['items','bundles','customers','suppliers','technicians','accounts','invoices','quotations','projects','maintenanceTickets','amcContracts','purchases','expenses','treasuryTx','serialRegistry'];
+    const remote = await listBusinessRecords(companyId, branchId);
+    const remoteByKey = new Map(remote.map(row => [row.entity_type + ':' + row.record_id, row]));
+    const report = { localOnly: 0, cloudOnly: 0, identical: 0, conflicts: 0, invalidLocal: 0, deletedInCloud: 0, byType: {} };
+    for (const type of entityTypes) {
+      const localRows = Array.isArray(database[type]) ? database[type] : [];
+      const localByKey = new Map();
+      for (const record of localRows) {
+        if (!record || typeof record !== 'object' || Array.isArray(record) || record.id == null || !String(record.id).trim()) {
+          report.invalidLocal++;
+          continue;
+        }
+        localByKey.set(type + ':' + String(record.id), record);
+      }
+      const counts = { localOnly: 0, cloudOnly: 0, identical: 0, conflicts: 0, deletedInCloud: 0 };
+      const keys = new Set([...localByKey.keys(), ...[...remoteByKey.keys()].filter(key => key.startsWith(type + ':'))]);
+      for (const key of keys) {
+        const local = localByKey.get(key);
+        const cloud = remoteByKey.get(key);
+        if (!cloud) { counts.localOnly++; report.localOnly++; continue; }
+        if (cloud.is_deleted) {
+          if (local) { counts.conflicts++; report.conflicts++; }
+          else { counts.deletedInCloud++; report.deletedInCloud++; }
+          continue;
+        }
+        if (!local) { counts.cloudOnly++; report.cloudOnly++; continue; }
+        if (stableJson(local) === stableJson(cloud.payload)) { counts.identical++; report.identical++; }
+        else { counts.conflicts++; report.conflicts++; }
+      }
+      report.byType[type] = counts;
+    }
+    return report;
+  }
+
   async function isBranchMember(companyId, branchId) {
     if (!companyId || !branchId) return false;
     const c = await getClient();
@@ -192,6 +237,6 @@ window.CamTechTenant = (function () {
   return Object.freeze({
     readConfig, configure, clearConfig, getClient, signUp, signIn, signOut,
     getSession, listCompanies, createCompany, listBranches, createBranch,
-    assignMemberToBranch, listBusinessRecords, upsertBusinessRecord, isBranchMember
+    assignMemberToBranch, listBusinessRecords, upsertBusinessRecord, previewBranchSync, isBranchMember
   });
 })();
