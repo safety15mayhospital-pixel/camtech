@@ -55,6 +55,8 @@ jobs:
         run: |
           mkdir -p cap-build/www
           cp -r release-source/camtech-main/play-store-web/. cap-build/www/
+          # Overlay maintained web app files so the APK includes current features.
+          cp -r play-store-web/. cap-build/www/
           cd cap-build
           npm init -y
           npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
