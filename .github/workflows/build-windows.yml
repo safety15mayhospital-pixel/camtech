@@ -6,6 +6,7 @@ on:
     paths:
       - 'desktop/**'
       - 'play-store-web/**'
+      - 'version.json'
       - '.github/workflows/build-windows.yml'
   workflow_dispatch:
 
