@@ -55,9 +55,9 @@ jobs:
           const version = JSON.parse(fs.readFileSync('../version.json', 'utf8'));
           const file = 'android/app/build.gradle';
           let gradle = fs.readFileSync(file, 'utf8');
-          gradle = gradle.replace(/versionCode\\s+\\d+/, `versionCode ${version.androidVersionCode}`);
-          gradle = gradle.replace(/versionName\\s+["'][^"']+["']/, `versionName "${version.version}"`);
-          if (!/versionCode\\s+\\d+/.test(gradle) || !/versionName\\s+["'][^"']+["']/.test(gradle)) throw new Error('Android version configuration failed');
+          gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${version.androidVersionCode}`);
+          gradle = gradle.replace(/versionName\s+["'][^"']+["']/, `versionName "${version.version}"`);
+          if (!/versionCode\s+\d+/.test(gradle) || !/versionName\s+["'][^"']+["']/.test(gradle)) throw new Error('Android version configuration failed');
           fs.writeFileSync(file, gradle);
           NODE
           npx cap sync android
