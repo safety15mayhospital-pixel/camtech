@@ -21,6 +21,11 @@ window.SyncEngine = (function () {
   let fileHandle = null;
   let deferredInstallPrompt = null;
   let memMeta = null;
+  let databaseCryptoKey = null;
+  let databaseCryptoSalt = null;
+  let databaseVaultReady = false;
+  const DB_VAULT_VERSION = 1;
+  const DB_KDF_ITERATIONS = 310000;
 
   function isLocalServerHost() {
     if (typeof location === 'undefined') return false;
@@ -39,25 +44,9 @@ window.SyncEngine = (function () {
     return 'متصفح';
   }
 
-  function createDeviceFingerprint() {
-    try {
-      if (window.crypto && typeof window.crypto.randomUUID === 'function') {
-        return 'camtech-' + window.crypto.randomUUID();
-      }
-      if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
-        const bytes = new Uint8Array(24);
-        window.crypto.getRandomValues(bytes);
-        return 'camtech-' + Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
-      }
-    } catch (_) {}
-    // Compatibility fallback only; this is an installation ID, not hardware attestation.
-    return 'camtech-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
-  }
-
   function defaultMeta() {
     return {
       deviceId: 'DEV-' + Math.random().toString(36).slice(2, 10).toUpperCase(),
-      deviceFingerprint: createDeviceFingerprint(),
       deviceLabel: detectDeviceLabel(),
       dirtyServer: false,
       dirtyCloud: false,
@@ -88,8 +77,6 @@ window.SyncEngine = (function () {
       const raw = localStorage.getItem(LS_META_KEY);
       if (raw) {
         memMeta = Object.assign(defaultMeta(), JSON.parse(raw));
-        if (!memMeta.deviceFingerprint) memMeta.deviceFingerprint = createDeviceFingerprint();
-        try { localStorage.setItem(LS_META_KEY, JSON.stringify(memMeta)); } catch (_) {}
         return { ...memMeta };
       }
     } catch (_) {}
@@ -200,14 +187,182 @@ window.SyncEngine = (function () {
     }
   }
 
-  async function loadLocalDb() {
-    const fromIdb = await idbGet('db');
-    let fromLs = null;
+  function bytesToBase64(bytes) {
+    let binary = '';
+    for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+    return btoa(binary);
+  }
+
+  function base64ToBytes(value) {
+    const binary = atob(String(value || ''));
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+  }
+
+  async function deriveDatabaseKey(passphrase, salt) {
+    if (!window.crypto || !window.crypto.subtle) throw new Error('WebCrypto غير متاح؛ يلزم HTTPS أو تطبيق Android آمن.');
+    const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(passphrase), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey(
+      { name: 'PBKDF2', salt, iterations: DB_KDF_ITERATIONS, hash: 'SHA-256' },
+      material,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt', 'decrypt']
+    );
+  }
+
+  async function encryptDatabase(dbObj) {
+    if (!databaseCryptoKey || !databaseCryptoSalt) throw new Error('خزنة قاعدة البيانات غير مفتوحة.');
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const plaintext = new TextEncoder().encode(JSON.stringify(dbObj));
+    const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, databaseCryptoKey, plaintext);
+    return {
+      __camtechEncrypted: true,
+      version: DB_VAULT_VERSION,
+      algorithm: 'AES-256-GCM',
+      kdf: 'PBKDF2-SHA-256',
+      iterations: DB_KDF_ITERATIONS,
+      salt: bytesToBase64(databaseCryptoSalt),
+      iv: bytesToBase64(iv),
+      data: bytesToBase64(new Uint8Array(ciphertext)),
+      savedAt: new Date().toISOString()
+    };
+  }
+
+  async function decryptDatabase(envelope, keyOverride) {
+    if (!envelope || envelope.__camtechEncrypted !== true || envelope.version !== DB_VAULT_VERSION || envelope.algorithm !== 'AES-256-GCM') {
+      throw new Error('صيغة قاعدة البيانات المشفرة غير مدعومة.');
+    }
+    const plaintext = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: base64ToBytes(envelope.iv) },
+      keyOverride || databaseCryptoKey,
+      base64ToBytes(envelope.data)
+    );
+    return JSON.parse(new TextDecoder().decode(plaintext));
+  }
+
+  function isEncryptedEnvelope(value) {
+    return Boolean(value && typeof value === 'object' && value.__camtechEncrypted === true);
+  }
+
+  async function encryptBackupEnvelope(dbObj) {
+    await unlockOrInitializeDatabaseVault();
+    if (!dbObj || typeof dbObj !== 'object' || Array.isArray(dbObj)) throw new Error('بيانات النسخة الاحتياطية غير صالحة.');
+    const envelope = await encryptDatabase(dbObj);
+    envelope.purpose = 'camtech-backup';
+    return envelope;
+  }
+
+  async function decryptBackupEnvelope(envelope) {
+    if (!isEncryptedEnvelope(envelope)) throw new Error('الملف ليس نسخة CamTech مشفرة معتمدة.');
+    if (envelope.purpose && envelope.purpose !== 'camtech-backup') throw new Error('نوع الملف المشفر غير مخصص للنسخ الاحتياطي.');
+    if (envelope.iterations !== DB_KDF_ITERATIONS) throw new Error('إعدادات اشتقاق مفتاح النسخة غير مدعومة.');
+    const backupSalt = base64ToBytes(envelope.salt);
+    if (backupSalt.length !== 16) throw new Error('ملح تشفير النسخة غير صالح.');
+    let backupKey = databaseCryptoKey;
+    const sameSalt = databaseCryptoSalt && databaseCryptoSalt.length === backupSalt.length && databaseCryptoSalt.every((v, i) => v === backupSalt[i]);
+    if (!sameSalt) {
+      const passphrase = window.prompt('أدخل كلمة المرور الرئيسية التي استُخدمت عند إنشاء هذه النسخة الاحتياطية:');
+      if (passphrase === null) throw new Error('تم إلغاء استعادة النسخة.');
+      if (passphrase.length < 12) throw new Error('كلمة المرور المدخلة غير صحيحة أو قصيرة.');
+      backupKey = await deriveDatabaseKey(passphrase, backupSalt);
+    }
+    try { return await decryptDatabase(envelope, backupKey); }
+    catch (_) { throw new Error('تعذر فك تشفير النسخة: كلمة المرور غير صحيحة أو الملف تالف. لم يتم استيراد أي بيانات.'); }
+  }
+
+  async function encryptCloudEnvelope(dbObj) {
+    if (!dbObj || typeof dbObj !== 'object' || Array.isArray(dbObj)) throw new Error('بيانات المزامنة غير صالحة.');
+    const envelope = await encryptBackupEnvelope(dbObj);
+    envelope.purpose = 'camtech-cloud-sync';
+    // حقول تنسيق فقط لتفادي كسر آلية إصدارات Apps Script؛ محتوى قاعدة البيانات يظل داخل ciphertext.
+    envelope._rev = Number(dbObj._rev) || 0;
+    envelope._updatedAt = dbObj._updatedAt || dbObj._savedAt || new Date().toISOString();
+    return envelope;
+  }
+
+  async function decryptCloudEnvelope(envelope) {
+    if (!isEncryptedEnvelope(envelope) || envelope.purpose !== 'camtech-cloud-sync') {
+      throw new Error('الخادم أعاد بيانات غير مشفرة أو بصيغة مزامنة غير معتمدة؛ تم إيقاف الاستيراد لحماية البيانات.');
+    }
+    if (envelope.iterations !== DB_KDF_ITERATIONS) throw new Error('إعدادات اشتقاق مفتاح المزامنة غير مدعومة.');
+    const salt = base64ToBytes(envelope.salt);
+    if (salt.length !== 16) throw new Error('ملح تشفير المزامنة غير صالح.');
+    let key = databaseCryptoKey;
+    const sameSalt = databaseCryptoSalt && databaseCryptoSalt.length === salt.length && databaseCryptoSalt.every((v, i) => v === salt[i]);
+    if (!sameSalt) {
+      const passphrase = window.prompt('أدخل كلمة المرور الرئيسية المستخدمة على الجهاز الذي رفع النسخة السحابية:');
+      if (passphrase === null) throw new Error('تم إلغاء المزامنة.');
+      if (passphrase.length < 12) throw new Error('كلمة المرور المدخلة غير صحيحة أو قصيرة.');
+      key = await deriveDatabaseKey(passphrase, salt);
+    }
+    try { return await decryptDatabase(envelope, key); }
+    catch (_) { throw new Error('تعذر فك تشفير بيانات السحابة: كلمة المرور غير صحيحة أو البيانات تالفة.'); }
+  }
+
+  async function readStoredValues() {
+    const idbValue = await idbGet('db');
+    let lsValue = null;
     try {
       const raw = localStorage.getItem(LS_DB_KEY);
-      if (raw) fromLs = JSON.parse(raw);
+      if (raw) lsValue = JSON.parse(raw);
     } catch (_) {}
+    return { idbValue, lsValue };
+  }
 
+  async function unlockOrInitializeDatabaseVault() {
+    if (databaseVaultReady) return true;
+    if (!window.crypto || !window.crypto.subtle || typeof btoa !== 'function' || typeof atob !== 'function') {
+      throw new Error('التشفير غير متاح في هذه البيئة. افتح CamTech عبر HTTPS أو تطبيق Android.');
+    }
+    const { idbValue, lsValue } = await readStoredValues();
+    const encrypted = isEncryptedEnvelope(idbValue) ? idbValue : (isEncryptedEnvelope(lsValue) ? lsValue : null);
+    if (encrypted) {
+      if (encrypted.iterations !== DB_KDF_ITERATIONS) throw new Error('إعدادات اشتقاق المفتاح داخل النسخة المشفرة غير صالحة.');
+      databaseCryptoSalt = base64ToBytes(encrypted.salt);
+      if (databaseCryptoSalt.length !== 16) throw new Error('ملح التشفير غير صالح؛ أوقفنا الفتح لحماية البيانات.');
+      const passphrase = window.prompt('قاعدة بيانات CamTech مشفرة. أدخل كلمة المرور الرئيسية لفتحها:');
+      if (passphrase === null) throw new Error('تم إلغاء فتح قاعدة البيانات.');
+      if (passphrase.length < 12) throw new Error('كلمة المرور الرئيسية يجب ألا تقل عن 12 حرفاً.');
+      databaseCryptoKey = await deriveDatabaseKey(passphrase, databaseCryptoSalt);
+      try { await decryptDatabase(encrypted); }
+      catch (_) { databaseCryptoKey = null; throw new Error('كلمة المرور غير صحيحة أو أن النسخة المشفرة تالفة. لم يتم تعديل البيانات.'); }
+    } else {
+      let legacy = idbValue || lsValue;
+      if (idbValue && lsValue && !isEncryptedEnvelope(idbValue) && !isEncryptedEnvelope(lsValue)) {
+        const idbTime = Date.parse(idbValue._updatedAt || idbValue._savedAt || '') || 0;
+        const lsTime = Date.parse(lsValue._updatedAt || lsValue._savedAt || '') || 0;
+        legacy = lsTime > idbTime ? lsValue : idbValue;
+      }
+      const passphrase = window.prompt('إعداد تشفير قاعدة بيانات CamTech لأول مرة. أنشئ كلمة مرور رئيسية قوية (12 حرفاً على الأقل). احفظها خارج الجهاز؛ فقدانها يمنع استعادة البيانات.');
+      if (passphrase === null) throw new Error('تم إلغاء إعداد تشفير قاعدة البيانات.');
+      if (passphrase.length < 12) throw new Error('كلمة المرور الرئيسية يجب ألا تقل عن 12 حرفاً.');
+      const confirmation = window.prompt('أعد إدخال كلمة المرور الرئيسية للتأكيد:');
+      if (confirmation !== passphrase) throw new Error('كلمتا المرور غير متطابقتين. لم يتم ترحيل البيانات.');
+      databaseCryptoSalt = crypto.getRandomValues(new Uint8Array(16));
+      databaseCryptoKey = await deriveDatabaseKey(passphrase, databaseCryptoSalt);
+      if (legacy && !isEncryptedEnvelope(legacy)) {
+        const envelope = await encryptDatabase(legacy);
+        // Write encrypted copy first; only remove plaintext after both persistent stores accept it.
+        const idbOk = await idbSet('db', envelope);
+        let lsOk = false;
+        try { localStorage.setItem(LS_DB_KEY, JSON.stringify(envelope)); lsOk = true; } catch (_) {}
+        if (!idbOk && !lsOk) throw new Error('تعذر حفظ النسخة المشفرة؛ تم الاحتفاظ بالبيانات القديمة دون حذفها.');
+      }
+    }
+    databaseVaultReady = true;
+    return true;
+  }
+
+  async function loadLocalDb() {
+    await unlockOrInitializeDatabaseVault();
+    const { idbValue, lsValue } = await readStoredValues();
+    const idbEncrypted = isEncryptedEnvelope(idbValue);
+    const lsEncrypted = isEncryptedEnvelope(lsValue);
+    // If migration was interrupted and one store still has plaintext, prefer the encrypted copy.
+    const fromIdb = idbEncrypted ? await decryptDatabase(idbValue) : (lsEncrypted ? null : idbValue);
+    const fromLs = lsEncrypted ? await decryptDatabase(lsValue) : (idbEncrypted ? null : lsValue);
     if (fromIdb && fromLs) {
       const tIdb = Date.parse(fromIdb._updatedAt || fromIdb._savedAt || '') || 0;
       const tLs = Date.parse(fromLs._updatedAt || fromLs._savedAt || '') || 0;
@@ -218,6 +373,7 @@ window.SyncEngine = (function () {
 
   async function saveLocalDb(dbObj, markDirty = true) {
     if (!dbObj || typeof dbObj !== 'object') return;
+    await unlockOrInitializeDatabaseVault();
     const meta = getMeta();
     const nowIso = new Date().toISOString();
     if (markDirty) {
@@ -226,10 +382,14 @@ window.SyncEngine = (function () {
       dbObj._lastDevice = meta.deviceLabel + ' (' + meta.deviceId.slice(-4) + ')';
     }
 
+    const encryptedEnvelope = await encryptDatabase(dbObj);
+    let localStorageSaved = false;
     try {
-      localStorage.setItem(LS_DB_KEY, JSON.stringify(dbObj));
+      localStorage.setItem(LS_DB_KEY, JSON.stringify(encryptedEnvelope));
+      localStorageSaved = true;
     } catch (_) {}
-    await idbSet('db', dbObj);
+    const indexedDbSaved = await idbSet('db', encryptedEnvelope);
+    if (!localStorageSaved && !indexedDbSaved) throw new Error('فشل حفظ قاعدة البيانات المشفرة في التخزين المحلي.');
 
     if (markDirty) {
       saveMeta({
@@ -249,7 +409,8 @@ window.SyncEngine = (function () {
     const perm = await fileHandle.queryPermission({ mode: 'readwrite' });
     if (perm !== 'granted') return false;
     const writable = await fileHandle.createWritable();
-    await writable.write(JSON.stringify(dbObj, null, 2));
+    const backupEnvelope = await encryptBackupEnvelope(dbObj);
+    await writable.write(JSON.stringify(backupEnvelope, null, 2));
     await writable.close();
     return true;
   }
@@ -427,30 +588,47 @@ window.SyncEngine = (function () {
   }
 
   async function directBrowserCloudPull(cloudUrl, cloudKey) {
-    const sep = cloudUrl.includes('?') ? '&' : '?';
-    const url = `${cloudUrl}${sep}action=pull&key=${encodeURIComponent(cloudKey || '')}`;
-    const res = await fetchWithTimeout(url, { method: 'GET', cache: 'no-store' }, 18000);
+    // إرسال المفتاح في جسم POST بدلاً من query string حتى لا يظهر في سجلات الروابط.
+    const res = await fetchWithTimeout(cloudUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'pull', key: cloudKey || '' }),
+      cache: 'no-store'
+    }, 18000);
     if (!res.ok) throw new Error(`خطأ من سحابة جوجل (${res.status})`);
     const json = await res.json();
     if (!json || json.ok === false) throw new Error((json && json.error) || 'تعذر القراءة من سحابة جوجل');
-    return json.data || null;
+    saveMeta({ lastKnownCloudRev: Number(json.rev) || 0 });
+    if (!json.data) return null;
+    return await decryptCloudEnvelope(json.data);
   }
 
   async function directBrowserCloudPush(cloudUrl, cloudKey, dbObj) {
+    if (!dbObj || typeof dbObj !== 'object') throw new Error('لا توجد قاعدة بيانات محلية صالحة للرفع');
+    const expectedRev = Number(getMeta().lastKnownCloudRev) || 0;
+    const encryptedData = await encryptCloudEnvelope(dbObj);
     const res = await fetchWithTimeout(cloudUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({
         action: 'push',
         key: cloudKey || '',
-        updatedAt: dbObj._updatedAt || dbObj._savedAt || new Date().toISOString(),
-        rev: Number(dbObj._rev) || 0,
-        data: dbObj
+        expectedRev,
+        updatedAt: encryptedData._updatedAt,
+        rev: encryptedData._rev,
+        data: encryptedData
       })
     }, 20000);
     if (!res.ok) throw new Error(`خطأ أثناء الرفع لسحابة جوجل (${res.status})`);
     const json = await res.json();
-    if (!json || json.ok === false) throw new Error((json && json.error) || 'فشل الرفع لسحابة جوجل');
+    if (!json || json.ok === false) {
+      if (json && json.conflict) {
+        saveMeta({ lastKnownCloudRev: Number(json.currentRev) || 0, lastCloudStatus: 'تعارض إصدار: يلزم سحب النسخة الأحدث أولاً' });
+        throw new Error('تم إيقاف الرفع لحماية البيانات: تغيرت النسخة السحابية من جهاز آخر. اسحب النسخة الأحدث ثم أعد المزامنة.');
+      }
+      throw new Error((json && json.error) || 'فشل الرفع لسحابة جوجل');
+    }
+    saveMeta({ lastKnownCloudRev: Number(json.rev) || Number(dbObj._rev) || 0 });
     return json;
   }
 
@@ -873,8 +1051,9 @@ window.SyncEngine = (function () {
 
   async function shareBackupFile() {
     if (!window.APP || !window.APP.db) return;
-    const jsonText = JSON.stringify(window.APP.db, null, 2);
-    const fileName = `secutech_backup_${new Date().toISOString().slice(0, 10)}.json`;
+    const backupEnvelope = await encryptBackupEnvelope(window.APP.db);
+    const jsonText = JSON.stringify(backupEnvelope, null, 2);
+    const fileName = `camtech_encrypted_backup_${new Date().toISOString().slice(0, 10)}.json`;
     const file = new File([jsonText], fileName, { type: 'application/json' });
 
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -919,29 +1098,14 @@ function jsonOut_(obj) {
 }
 
 function checkKey_(key) {
-  if (!SYNC_KEY || SYNC_KEY === "ضع_كلمة_سر_هنا") return true;
+  // Fail closed: لا تسمح بالوصول إذا تُرك مفتاح الخادم على القيمة الافتراضية.
+  if (!SYNC_KEY || SYNC_KEY === "ضع_كلمة_سر_هنا") return false;
   return String(key || "") === String(SYNC_KEY);
 }
 
 function doGet(e) {
-  const key = (e && e.parameter && e.parameter.key) || "";
-  if (!checkKey_(key)) return jsonOut_({ ok: false, error: "مفتاح المزامنة غير صحيح" });
-
-  const file = getOrCreateFile_();
-  const raw = file.getBlob().getDataAsString("UTF-8");
-  if (!raw) return jsonOut_({ ok: true, data: null });
-
-  try {
-    const parsed = JSON.parse(raw);
-    return jsonOut_({
-      ok: true,
-      data: parsed,
-      updatedAt: parsed._updatedAt || parsed._savedAt || "",
-      rev: parsed._rev || 0
-    });
-  } catch (err) {
-    return jsonOut_({ ok: false, error: "بيانات تالفة على Drive: " + err.message });
-  }
+  // لا نسمح بقراءة قاعدة البيانات أو تمرير المفتاح في عنوان URL.
+  return jsonOut_({ ok: false, error: "استخدم إصدار CamTech الحديث الذي يرسل طلب POST آمن الإعدادات." });
 }
 
 function doPost(e) {
@@ -949,7 +1113,24 @@ function doPost(e) {
   lock.waitLock(15000);
   try {
     const body = JSON.parse((e && e.postData && e.postData.contents) || "{}");
-    if (!checkKey_(body.key)) return jsonOut_({ ok: false, error: "مفتاح المزامنة غير صحيح" });
+    if (!checkKey_(body.key)) return jsonOut_({ ok: false, error: "مفتاح المزامنة غير صحيح أو لم يتم ضبطه في إعدادات السكربت" });
+
+    if (body.action === "pull") {
+      const file = getOrCreateFile_();
+      const raw = file.getBlob().getDataAsString("UTF-8");
+      if (!raw) return jsonOut_({ ok: true, data: null });
+      try {
+        const parsed = JSON.parse(raw);
+        return jsonOut_({
+          ok: true,
+          data: parsed,
+          updatedAt: parsed._updatedAt || parsed._savedAt || "",
+          rev: parsed._rev || 0
+        });
+      } catch (err) {
+        return jsonOut_({ ok: false, error: "بيانات تالفة على Drive: " + err.message });
+      }
+    }
 
     if (body.action === "email" && body.data) {
       const email = Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail();
@@ -964,8 +1145,23 @@ function doPost(e) {
 
     const file = getOrCreateFile_();
     const existingRaw = file.getBlob().getDataAsString("UTF-8");
+    let existingRev = 0;
     if (existingRaw) {
       try {
+        const existingData = JSON.parse(existingRaw);
+        existingRev = Number(existingData && existingData._rev) || 0;
+      } catch (err) {
+        return jsonOut_({ ok: false, error: "النسخة الحالية على Drive غير صالحة؛ تم إيقاف الاستبدال لحماية البيانات." });
+      }
+    }
+    if (Number(body.expectedRev) !== existingRev) {
+      return jsonOut_({ ok: false, conflict: true, currentRev: existingRev, error: "تعارض في إصدار قاعدة البيانات. اسحب النسخة الأحدث قبل الرفع." });
+    }
+    if (existingRaw) {
+      try {
+        const previousPayload = JSON.parse(existingRaw);
+        // لا تنشئ نسخاً تاريخية جديدة من محتوى قديم مكشوف؛ الأرشفة تقتصر على الأظرف المشفرة.
+        if (previousPayload && previousPayload.__camtechEncrypted === true && previousPayload.purpose === "camtech-cloud-sync") {
         const parent = file.getParents().next();
         const bFolders = parent.getFoldersByName("Daily_Backups");
         const bFolder = bFolders.hasNext() ? bFolders.next() : parent.createFolder("Daily_Backups");
@@ -980,6 +1176,7 @@ function doPost(e) {
             for (let i = 0; i < allB.length - 14; i++) allB[i].setTrashed(true);
           }
         }
+        }
       } catch (_) {}
     }
     file.setContent(JSON.stringify(body.data));
@@ -987,7 +1184,8 @@ function doPost(e) {
       ok: true,
       savedAt: new Date().toISOString(),
       updatedAt: body.data._updatedAt || body.updatedAt || "",
-      rev: body.data._rev || body.rev || 0
+      rev: body.data._rev || body.rev || 0,
+      expectedRev: Number(body.expectedRev) || 0
     });
   } finally {
     lock.releaseLock();
@@ -1065,12 +1263,18 @@ function doPost(e) {
 
   return {
     getMeta,
-    getDeviceFingerprint: () => getMeta().deviceFingerprint,
     saveMeta,
     getSyncLog,
     addSyncLog,
     loadLocalDb,
     saveLocalDb,
+    unlockOrInitializeDatabaseVault,
+    isDatabaseVaultReady: () => databaseVaultReady,
+    encryptBackupEnvelope,
+    decryptBackupEnvelope,
+    encryptCloudEnvelope,
+    decryptCloudEnvelope,
+    isEncryptedBackup: isEncryptedEnvelope,
     trackDelete,
     syncWithLocalServer,
     syncWithCloud,
