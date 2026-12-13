@@ -13,6 +13,7 @@ window.CamTechTenantSync = (function () {
     'purchases', 'expenses', 'treasuryTx', 'serialRegistry'
   ];
   const BASELINE_PREFIX = 'camtech_tenant_sync_baseline_v1:';
+  const BINDING_KEY = 'camtech_tenant_sync_device_binding_v1';
   let inFlight = false;
 
   function keyOf(type, id) { return type + ':' + String(id); }
@@ -62,11 +63,29 @@ window.CamTechTenantSync = (function () {
     return parsed;
   }
 
+  function readBinding() {
+    let value;
+    try { value = JSON.parse(localStorage.getItem(BINDING_KEY) || 'null'); }
+    catch (_) { throw new Error('تعذر قراءة ارتباط هذا الجهاز بالشركة والفرع؛ أوقفنا المزامنة.'); }
+    if (value == null) return null;
+    if (!value.companyId || !value.branchId) throw new Error('ارتباط الشركة والفرع المخزن على الجهاز غير صالح.');
+    return value;
+  }
+
   function commitBaseline(companyId, branchId, baseline) {
     if (!companyId || !branchId || !baseline || baseline.version !== 1 ||
         !baseline.records || typeof baseline.records !== 'object') {
       throw new Error('بيانات اعتماد سجل المزامنة غير صالحة.');
     }
+    const binding = readBinding();
+    if (binding && (binding.companyId !== String(companyId) || binding.branchId !== String(branchId))) {
+      throw new Error('هذا الجهاز مرتبط بالفعل بشركة وفرع آخرين. استخدم تثبيتاً مستقلاً لكل فرع حتى لا تختلط البيانات.');
+    }
+    // Bind first: if the following baseline write fails, retrying the same
+    // workspace remains safe and switching tenants stays blocked.
+    if (!binding) localStorage.setItem(BINDING_KEY, JSON.stringify({
+      companyId: String(companyId), branchId: String(branchId), boundAt: new Date().toISOString()
+    }));
     localStorage.setItem(baselineStorageKey(companyId, branchId), JSON.stringify(baseline));
     return true;
   }
@@ -75,7 +94,7 @@ window.CamTechTenantSync = (function () {
     return JSON.parse(JSON.stringify(database));
   }
 
-  async function syncBranch(database, companyId, branchId) {
+  async function syncBranch(database, companyId, branchId, options = {}) {
     if (inFlight) throw new Error('توجد مزامنة أخرى قيد التنفيذ على هذا الجهاز.');
     if (!database || typeof database !== 'object' || Array.isArray(database)) {
       throw new Error('قاعدة البيانات المحلية غير صالحة.');
@@ -88,7 +107,14 @@ window.CamTechTenantSync = (function () {
       if (!(await tenant.isBranchMember(companyId, branchId))) {
         throw new Error('هذا المستخدم ليس عضواً في الفرع المحدد؛ تم إيقاف المزامنة.');
       }
+      const binding = readBinding();
+      if (binding && (binding.companyId !== String(companyId) || binding.branchId !== String(branchId))) {
+        throw new Error('هذا الجهاز مرتبط بشركة وفرع مختلفين. لا يمكن تبديل مساحة العمل على نفس قاعدة البيانات المحلية.');
+      }
       const baseline = readBaseline(companyId, branchId);
+      if (!binding && Object.keys(baseline.records).length) {
+        throw new Error('يوجد خط أساس سابق دون ارتباط جهاز موثوق؛ أوقفنا المزامنة لمنع خلط الشركات والفروع.');
+      }
       const remoteRows = await tenant.listBusinessRecords(companyId, branchId);
       const localByKey = new Map();
       const remoteByKey = new Map();
@@ -226,6 +252,14 @@ window.CamTechTenantSync = (function () {
       stats.conflicts = conflicts.length;
       if (conflicts.length) {
         return { ok: false, conflicts, stats, message: 'توجد تعارضات؛ لم ننفذ أي رفع أو تنزيل أو حذف.' };
+      }
+      const initialUploadCount = !binding ? planPush.filter(item => item.kind === 'new').length : 0;
+      if (initialUploadCount > 0 && options.allowInitialUpload !== true) {
+        return {
+          ok: false, requiresInitialAdoption: true, initialUploadCount,
+          plannedDownloadCount: planPull.length,
+          message: 'هذه أول مزامنة لهذا الجهاز. راجع الشركة والفرع ووافق صراحةً على رفع البيانات المحلية قبل المتابعة.'
+        };
       }
 
       // Apply writes only after the complete preflight has found no conflicts.
