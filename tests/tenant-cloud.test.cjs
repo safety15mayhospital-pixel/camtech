@@ -90,8 +90,10 @@ for (const [name, ok] of checks) {
     { entity_type: 'items', record_id: 'duplicate-cloud', payload: { id: 'duplicate-cloud' }, is_deleted: false }
   ];
   const cloudReport = await tenant.previewBranchSync({ items: [] }, 'company-1', 'branch-1');
-  if (cloudReport.invalidCloud !== 1 || cloudReport.duplicateCloudRecords !== 1 || cloudReport.conflicts !== 1) {
-    throw new Error('Malformed and duplicate cloud records must be reported safely: ' + JSON.stringify(cloudReport));
+  if (cloudReport.invalidCloud !== 1 || cloudReport.duplicateCloudRecords !== 1 || cloudReport.conflicts !== 1 ||
+      cloudReport.byType.items.duplicateCloudRecords !== 1 || cloudReport.byType.items.conflicts !== 1 ||
+      Object.entries(cloudReport.byType).some(([type, counts]) => type !== 'items' && (counts.duplicateCloudRecords !== 0 || counts.conflicts !== 0))) {
+    throw new Error('Malformed and duplicate cloud records must be reported only in their own entity type: ' + JSON.stringify(cloudReport));
   }
   console.log('PASS runtime branch preview rejects unauthorized users and reports duplicate/malformed local data');
 })().catch(error => { console.error('FAIL runtime branch preview:', error); process.exitCode = 1; });
