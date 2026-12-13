@@ -1,0 +1,84 @@
+name: CamTech PR Platform Builds
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'play-store-web/**'
+      - 'desktop/**'
+      - 'version.json'
+      - 'tenant-sync.js'
+      - 'modules-finance.js'
+      - '.github/workflows/pr-platform-builds.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  android-debug:
+    name: Android debug APK build
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Prepare Capacitor Android project
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p cap-build/www
+          cp -R play-store-web/. cap-build/www/
+          cd cap-build
+          npm init -y
+          npm install --save-exact @capacitor/core@6.2.0 @capacitor/cli@6.2.0 @capacitor/android@6.2.0
+          npx cap init CamTech com.camtech.erp --web-dir www
+          npx cap add android
+          npx cap sync android
+      - name: Build debug APK
+        run: cd cap-build/android && chmod +x gradlew && ./gradlew --no-daemon assembleDebug
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: CamTech-PR-Android-Debug
+          path: cap-build/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  windows-installer:
+    name: Windows installer build (no release)
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Prepare desktop web assets
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force desktop/app | Out-Null
+          Copy-Item play-store-web/* desktop/app/ -Recurse -Force
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm install
+      - name: Build Windows installer without publishing
+        working-directory: desktop
+        run: npm run dist:win
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: CamTech-PR-Windows-Installer
+          path: desktop/dist/**
+          if-no-files-found: error
+          retention-days: 7
