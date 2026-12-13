@@ -84,5 +84,14 @@ for (const [name, ok] of checks) {
   if (malformedReport.invalidCollections !== 1 || malformedReport.invalidLocal !== 2) {
     throw new Error('Malformed collections and records must be counted');
   }
+  cloudRows = [
+    { entity_type: 'items', record_id: 'bad-payload', payload: null, is_deleted: false },
+    { entity_type: 'items', record_id: 'duplicate-cloud', payload: { id: 'duplicate-cloud' }, is_deleted: false },
+    { entity_type: 'items', record_id: 'duplicate-cloud', payload: { id: 'duplicate-cloud' }, is_deleted: false }
+  ];
+  const cloudReport = await tenant.previewBranchSync({ items: [] }, 'company-1', 'branch-1');
+  if (cloudReport.invalidCloud !== 1 || cloudReport.duplicateCloudRecords !== 1 || cloudReport.conflicts !== 1) {
+    throw new Error('Malformed and duplicate cloud records must be reported safely');
+  }
   console.log('PASS runtime branch preview rejects unauthorized users and reports duplicate/malformed local data');
 })().catch(error => { console.error('FAIL runtime branch preview:', error); process.exitCode = 1; });
