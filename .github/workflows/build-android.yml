@@ -1,149 +1,270 @@
-name: Build Android App (Capacitor)
+name: Build CamTech Android (Capacitor)
 
 on:
   push:
     branches: [main]
     paths:
       - 'play-store-web/**'
+      - 'version.json'
       - '.github/workflows/build-android.yml'
   workflow_dispatch:
     inputs:
       app_id:
-        description: 'Android Package ID (e.g. com.camtech.erp)'
+        description: 'Android package ID'
         required: true
         default: 'com.camtech.erp'
+        type: string
       app_name:
-        description: 'App Display Name'
+        description: 'Application display name'
         required: true
         default: 'CamTech'
-      build_target:
-        description: 'Output package type (apk or both)'
+        type: string
+      version_name:
+        description: 'Version name, e.g. 1.0.0'
         required: true
-        default: 'apk'
+        default: '1.0.2'
+        type: string
+      version_code:
+        description: 'Positive integer; increase for every Play upload'
+        required: true
+        default: '2'
+        type: string
+      build_type:
+        description: 'Debug APK or signed release APK/AAB'
+        required: true
+        default: 'debug-apk'
         type: choice
         options:
-          - apk
-          - both
+          - debug-apk
+          - release-apk
+          - release-aab
 
 permissions:
-  contents: write
+  contents: read
+
+env:
+  NODE_VERSION: '20'
+  JAVA_VERSION: '17'
+  CAPACITOR_VERSION: '6.2.0'
 
 jobs:
   build-android:
     runs-on: ubuntu-latest
-    env:
-      APP_ID: ${{ inputs.app_id || 'com.camtech.erp' }}
-      APP_NAME: ${{ inputs.app_name || 'CamTech' }}
-      BUILD_TARGET: ${{ inputs.build_target || 'apk' }}
-      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+    timeout-minutes: 35
     steps:
-      - name: Checkout repository
+      - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 20
+      - name: Validate build inputs
+        shell: bash
+        env:
+          APP_ID: ${{ inputs.app_id }}
+          APP_NAME: ${{ inputs.app_name }}
+          VERSION_NAME: ${{ inputs.version_name }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          BUILD_TYPE: ${{ inputs.build_type }}
+        run: |
+          set -euo pipefail
+          [[ "$APP_ID" =~ ^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$ ]] || { echo 'Invalid Android package ID'; exit 1; }
+          [[ ${#APP_NAME} -ge 2 && ${#APP_NAME} -le 40 && "$APP_NAME" != *$'\n'* ]] || { echo 'App name must be 2-40 characters on one line'; exit 1; }
+          [[ "$VERSION_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]] || { echo 'Invalid version name'; exit 1; }
+          [[ "$VERSION_CODE" =~ ^[1-9][0-9]{0,8}$ ]] || { echo 'Version code must be a positive integer'; exit 1; }
+          [[ "$BUILD_TYPE" == 'debug-apk' || "$BUILD_TYPE" == 'release-apk' || "$BUILD_TYPE" == 'release-aab' ]]
+
+      - name: Require signing secrets for release
+        if: inputs.build_type != 'debug-apk'
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_B64" || { echo 'Missing ANDROID_KEYSTORE_BASE64 secret'; exit 1; }
+          test -n "$KEY_ALIAS" || { echo 'Missing ANDROID_KEY_ALIAS secret'; exit 1; }
+          test -n "$STORE_PASSWORD" || { echo 'Missing ANDROID_STORE_PASSWORD secret'; exit 1; }
+          test -n "$KEY_PASSWORD" || { echo 'Missing ANDROID_KEY_PASSWORD secret'; exit 1; }
+
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: ${{ env.NODE_VERSION }}
 
-      - name: Setup Java 17
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
-          java-version: '17'
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
 
-      - name: Read unified application version
+      - name: Prepare Capacitor Android project
+        shell: bash
+        env:
+          APP_ID: ${{ inputs.app_id }}
+          APP_NAME: ${{ inputs.app_name }}
+          VERSION_NAME: ${{ inputs.version_name }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          CAPACITOR_VERSION: ${{ env.CAPACITOR_VERSION }}
         run: |
-          VERSION_NAME=$(node -p "require('./version.json').version")
-          VERSION_CODE=$(node -p "require('./version.json').androidVersionCode")
-          echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
-          echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
-
-      - name: Extract release source archive
-        run: |
-          unzip -q CamTech-V8-Phase8-Android-Release-Preparation.zip -d release-source
-          test -d release-source/camtech-main/play-store-web
-
-      - name: Prepare Capacitor workspace
-        run: |
+          set -euo pipefail
           mkdir -p cap-build/www
-          cp -r release-source/camtech-main/play-store-web/. cap-build/www/
-          # Overlay maintained web app files so the APK includes current features.
-          cp -r play-store-web/. cap-build/www/
+          cp -R play-store-web/. cap-build/www/
           cd cap-build
           npm init -y
-          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          npm install --save-exact "@capacitor/core@${CAPACITOR_VERSION}" "@capacitor/cli@${CAPACITOR_VERSION}" "@capacitor/android@${CAPACITOR_VERSION}"
           npx cap init "$APP_NAME" "$APP_ID" --web-dir www
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const p = JSON.parse(fs.readFileSync('capacitor.config.json', 'utf8'));
+          p.appId = process.env.APP_ID;
+          p.appName = process.env.APP_NAME;
+          p.webDir = 'www';
+          p.server = { ...(p.server || {}), androidScheme: 'https' };
+          fs.writeFileSync('capacitor.config.json', JSON.stringify(p, null, 2) + '\n');
+          NODE
           npx cap add android
-
-      - name: Configure icons and version
-        run: |
-          cd cap-build
-          for dir in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
-            mkdir -p "android/app/src/main/res/$dir"
-            cp www/icon-512.png "android/app/src/main/res/$dir/ic_launcher.png"
-            cp www/icon-512.png "android/app/src/main/res/$dir/ic_launcher_round.png"
-            cp www/icon-maskable-512.png "android/app/src/main/res/$dir/ic_launcher_foreground.png"
-          done
-          sed -i "s/versionCode 1/versionCode $VERSION_CODE/" android/app/build.gradle
-          sed -i "s/versionName \"1.0\"/versionName \"$VERSION_NAME\"/" android/app/build.gradle
-          sed -i "s/window.CAMTECH_APP_VERSION = '1.0.0';/window.CAMTECH_APP_VERSION = '$VERSION_NAME';/" www/app.js
+          npm install --no-save sharp@0.33.5
           npx cap sync android
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const file = 'android/app/build.gradle';
+          let s = fs.readFileSync(file, 'utf8');
+          s = s.replace(/versionCode\s+\d+/, `versionCode ${process.env.VERSION_CODE}`);
+          s = s.replace(/versionName\s+["'][^"']+["']/, `versionName "${process.env.VERSION_NAME}"`);
+          if (!/versionCode\s+\d+/.test(s) || !/versionName\s+["'][^"']+["']/.test(s)) throw new Error('Could not configure Android version fields');
+          fs.writeFileSync(file, s);
+          const manifest = 'android/app/src/main/AndroidManifest.xml';
+          let m = fs.readFileSync(manifest, 'utf8');
+          const appTag = m.match(/<application\b[^>]*>/);
+          if (!appTag) throw new Error('Android application element not found');
+          let attrs = appTag[0];
+          const setAttr = (name, value) => {
+            const re = new RegExp(`\\b${name}\\s*=\\s*"[^"]*"`);
+            if (re.test(attrs)) attrs = attrs.replace(re, `${name}="${value}"`);
+            else attrs = attrs.replace(/>$/, ` ${name}="${value}">`);
+          };
+          setAttr('android:allowBackup', 'false');
+          // The existing LAN sync server uses http://<private-LAN-IP>; preserve this feature.
+          // This broad exception is documented as a security trade-off until the LAN server supports HTTPS.
+          setAttr('android:usesCleartextTraffic', 'true');
+          m = m.replace(appTag[0], attrs);
+          fs.writeFileSync(manifest, m);
+          NODE
+          node <<'NODE'
+          const sharp = require('sharp');
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const res = 'android/app/src/main/res';
+          const legacy = { mdpi: 48, hdpi: 72, xhdpi: 96, xxhdpi: 144, xxxhdpi: 192 };
+          const adaptive = { mdpi: 108, hdpi: 162, xhdpi: 216, xxhdpi: 324, xxxhdpi: 432 };
+          (async () => {
+            for (const [density, size] of Object.entries(legacy)) {
+              const dir = path.join(res, `mipmap-${density}`);
+              fs.mkdirSync(dir, { recursive: true });
+              await sharp('www/icon-192.png').resize(size, size, { fit: 'contain' }).png().toFile(path.join(dir, 'ic_launcher.png'));
+              await sharp('www/icon-192.png').resize(size, size, { fit: 'contain' }).png().toFile(path.join(dir, 'ic_launcher_round.png'));
+            }
+            for (const [density, size] of Object.entries(adaptive)) {
+              const dir = path.join(res, `mipmap-${density}`);
+              await sharp('www/icon-maskable-512.png').resize(size, size, { fit: 'contain' }).png().toFile(path.join(dir, 'ic_launcher_foreground.png'));
+            }
+            const adaptiveDir = path.join(res, 'mipmap-anydpi-v26');
+            fs.mkdirSync(adaptiveDir, { recursive: true });
+            const xml = '<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@color/camtech_launcher_background"/><foreground android:drawable="@mipmap/ic_launcher_foreground"/></adaptive-icon>\n';
+            fs.writeFileSync(path.join(adaptiveDir, 'ic_launcher.xml'), xml);
+            fs.writeFileSync(path.join(adaptiveDir, 'ic_launcher_round.xml'), xml);
+            const values = path.join(res, 'values');
+            fs.mkdirSync(values, { recursive: true });
+            fs.writeFileSync(path.join(values, 'camtech_launcher_background.xml'), '<resources><color name="camtech_launcher_background">#0E1622</color></resources>\n');
+          })().catch(e => { console.error(e); process.exit(1); });
+          NODE
 
-      - name: Build Android APK (and AAB if selected)
-        run: |
-          cd cap-build/android
-          chmod +x gradlew
-          if [ "$BUILD_TARGET" = "both" ]; then
-            ./gradlew assembleDebug bundleRelease
-          else
-            ./gradlew assembleDebug
-          fi
-          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/CamTech.apk
-
-      - name: Validate release signing configuration
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_target == 'both' }}
-        run: |
-          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
-            echo "Release signing is not configured. Add all four ANDROID_* GitHub Actions secrets before requesting a release build."
-            exit 1
-          fi
-
-      - name: Build and sign release APK
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_target == 'both' && env.ANDROID_KEYSTORE_BASE64 != '' && env.ANDROID_KEYSTORE_PASSWORD != '' && env.ANDROID_KEY_ALIAS != '' && env.ANDROID_KEY_PASSWORD != '' }}
+      - name: Configure Android release signing
+        if: inputs.build_type != 'debug-apk'
+        shell: bash
         env:
-          KEYSTORE_PASSWORD: ${{ env.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ env.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ env.ANDROID_KEY_PASSWORD }}
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          cd cap-build/android
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/camtech-release.jks"
-          ./gradlew assembleRelease
-          BUILD_TOOLS="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)"
-          "$BUILD_TOOLS/zipalign" -v -p 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/CamTech-aligned.apk"
-          "$BUILD_TOOLS/apksigner" sign --ks "$RUNNER_TEMP/camtech-release.jks" --ks-key-alias "$KEY_ALIAS" --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD --out "$RUNNER_TEMP/CamTech.apk" "$RUNNER_TEMP/CamTech-aligned.apk"
-          "$BUILD_TOOLS/apksigner" verify "$RUNNER_TEMP/CamTech.apk"
-          mkdir -p app/build/outputs/apk/release
-          cp "$RUNNER_TEMP/CamTech.apk" app/build/outputs/apk/release/CamTech.apk
+          set -euo pipefail
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/camtech-release.jks"
+          test -s "$RUNNER_TEMP/camtech-release.jks"
+          cd cap-build
+          cat >> android/app/build.gradle <<'GRADLE'
 
-      - name: Publish signed APK to GitHub Releases
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_target == 'both' && env.ANDROID_KEYSTORE_BASE64 != '' && env.ANDROID_KEYSTORE_PASSWORD != '' && env.ANDROID_KEY_ALIAS != '' && env.ANDROID_KEY_PASSWORD != '' }}
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ env.VERSION_NAME }}
-          name: CamTech v${{ env.VERSION_NAME }}
-          target_commitish: main
-          generate_release_notes: true
-          files: ${{ runner.temp }}/CamTech.apk
+          android {
+              signingConfigs {
+                  release {
+                      storeFile file(System.getenv('CAMTECH_KEYSTORE_PATH'))
+                      storePassword System.getenv('CAMTECH_STORE_PASSWORD')
+                      keyAlias System.getenv('CAMTECH_KEY_ALIAS')
+                      keyPassword System.getenv('CAMTECH_KEY_PASSWORD')
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release
+                      minifyEnabled false
+                  }
+              }
+          }
+          GRADLE
 
-      - name: Upload APK artifact
+      - name: Build debug APK
+        if: inputs.build_type == 'debug-apk'
+        run: cd cap-build/android && chmod +x gradlew && ./gradlew --no-daemon assembleDebug
+
+      - name: Build signed release APK
+        if: inputs.build_type == 'release-apk'
+        env:
+          CAMTECH_KEYSTORE_PATH: ${{ runner.temp }}/camtech-release.jks
+          CAMTECH_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          CAMTECH_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
+          CAMTECH_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: cd cap-build/android && chmod +x gradlew && ./gradlew --no-daemon assembleRelease
+
+      - name: Build signed release AAB
+        if: inputs.build_type == 'release-aab'
+        env:
+          CAMTECH_KEYSTORE_PATH: ${{ runner.temp }}/camtech-release.jks
+          CAMTECH_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          CAMTECH_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          CAMTECH_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: cd cap-build/android && chmod +x gradlew && ./gradlew --no-daemon bundleRelease
+
+      - name: Verify release signature
+        if: inputs.build_type != 'debug-apk'
+        run: |
+          set -euo pipefail
+          APK='cap-build/android/app/build/outputs/apk/release/app-release.apk'
+          if [ -f "$APK" ]; then
+            "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify --verbose "$APK"
+          fi
+          AAB='cap-build/android/app/build/outputs/bundle/release/app-release.aab'
+          if [ -f "$AAB" ]; then
+            jarsigner -verify -verbose -certs "$AAB" >/dev/null
+          fi
+
+      - name: Collect build outputs
+        shell: bash
+        env:
+          BUILD_TYPE: ${{ inputs.build_type }}
+          VERSION_NAME: ${{ inputs.version_name }}
+          VERSION_CODE: ${{ inputs.version_code }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          case "$BUILD_TYPE" in
+            debug-apk) cp cap-build/android/app/build/outputs/apk/debug/app-debug.apk "dist/CamTech-${VERSION_NAME}-${VERSION_CODE}-DEBUG.apk" ;;
+            release-apk) cp cap-build/android/app/build/outputs/apk/release/app-release.apk "dist/CamTech-${VERSION_NAME}-${VERSION_CODE}-RELEASE.apk" ;;
+            release-aab) cp cap-build/android/app/build/outputs/bundle/release/app-release.aab "dist/CamTech-${VERSION_NAME}-${VERSION_CODE}.aab" ;;
+          esac
+          sha256sum dist/* > dist/SHA256SUMS.txt
+
+      - name: Upload Android artifact
         uses: actions/upload-artifact@v4
         with:
-          name: CamTech-APK
-          path: |
-            cap-build/android/app/build/outputs/apk/debug/CamTech.apk
-            cap-build/android/app/build/outputs/apk/release/CamTech.apk
-            cap-build/android/app/build/outputs/bundle/release/app-release.aab
-          if-no-files-found: ignore
+          name: CamTech-Android-${{ inputs.build_type }}-${{ inputs.version_name }}-${{ inputs.version_code }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
