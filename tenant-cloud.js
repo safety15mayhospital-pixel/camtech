@@ -192,6 +192,6 @@ window.CamTechTenant = (function () {
   return Object.freeze({
     readConfig, configure, clearConfig, getClient, signUp, signIn, signOut,
     getSession, listCompanies, createCompany, listBranches, createBranch,
-    assignMemberToBranch, isBranchMember
+    assignMemberToBranch, listBusinessRecords, upsertBusinessRecord, isBranchMember
   });
 })();
