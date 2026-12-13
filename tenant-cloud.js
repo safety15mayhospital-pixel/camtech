@@ -150,15 +150,22 @@ window.CamTechTenant = (function () {
   async function listBusinessRecords(companyId, branchId, entityType, updatedAfter) {
     if (!companyId || !branchId) throw new Error('معرّف الشركة والفرع مطلوبان');
     const c = await getClient();
-    let query = c.from('camtech_business_records')
-      .select('company_id,branch_id,entity_type,record_id,payload,revision,is_deleted,created_at,updated_at')
-      .eq('company_id', companyId).eq('branch_id', branchId)
-      .order('updated_at', { ascending: true });
-    if (entityType) query = query.eq('entity_type', String(entityType));
-    if (updatedAfter) query = query.gt('updated_at', String(updatedAfter));
-    const { data, error } = await query;
-    if (error) throw error;
-    return data || [];
+    const rows = [];
+    const pageSize = 1000;
+    for (let offset = 0; ; offset += pageSize) {
+      let query = c.from('camtech_business_records')
+        .select('company_id,branch_id,entity_type,record_id,payload,revision,is_deleted,created_at,updated_at')
+        .eq('company_id', companyId).eq('branch_id', branchId)
+        .order('updated_at', { ascending: true })
+        .range(offset, offset + pageSize - 1);
+      if (entityType) query = query.eq('entity_type', String(entityType));
+      if (updatedAfter) query = query.gt('updated_at', String(updatedAfter));
+      const { data, error } = await query;
+      if (error) throw error;
+      rows.push(...(data || []));
+      if (!data || data.length < pageSize) break;
+    }
+    return rows;
   }
 
   async function upsertBusinessRecord(companyId, branchId, entityType, record, expectedRevision = 0, isDeleted = false) {
