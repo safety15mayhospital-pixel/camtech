@@ -8,6 +8,7 @@ const STATIC_ASSETS = [
   '/db-seed.js',
   '/sync-engine.js',
   '/icons.js',
+  '/licensing.js',
   '/app.js',
   '/modules-sales.js',
   '/modules-projects.js',
