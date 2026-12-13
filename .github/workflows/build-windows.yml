@@ -9,6 +9,12 @@ on:
       - 'version.json'
       - '.github/workflows/build-windows.yml'
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Publish a new versioned GitHub Release after successful validation'
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -39,6 +45,17 @@ jobs:
           New-Item -ItemType Directory -Force desktop/app | Out-Null
           Copy-Item play-store-web/* desktop/app/ -Recurse -Force
 
+      - name: Refuse to overwrite an existing release tag
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release == true }}
+        shell: pwsh
+        run: |
+          git fetch --force --tags
+          $version = (Get-Content version.json | ConvertFrom-Json).version
+          $tag = "v$version"
+          if (git tag --list $tag) {
+            throw "Release tag $tag already exists. Bump version.json before publishing; existing releases are immutable."
+          }
+
       - name: Install desktop dependencies
         working-directory: desktop
         run: npm install
@@ -65,14 +82,15 @@ jobs:
           "version=$version" >> $env:GITHUB_OUTPUT
 
       - name: Publish Windows installer and updater metadata
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release == true }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.desktop_version.outputs.version }}
           name: CamTech v${{ steps.desktop_version.outputs.version }}
-          target_commitish: main
+          target_commitish: ${{ github.sha }}
           generate_release_notes: true
           files: |
             desktop/dist/*.exe
             desktop/dist/latest.yml
             desktop/dist/*.blockmap
-          overwrite_files: true
+          overwrite_files: false
