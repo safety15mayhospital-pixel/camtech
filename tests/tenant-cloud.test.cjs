@@ -20,7 +20,7 @@ const checks = [
   ['business record read and write methods are exported to the app', /assignMemberToBranch,\s*listBusinessRecords,\s*upsertBusinessRecord,\s*previewBranchSync,\s*isBranchMember/.test(source)],
   ['branch sync preview is read-only and compares local and cloud records', /async function previewBranchSync/.test(source) && /stableJson\(local\) === stableJson\(cloud\.payload\)/.test(source) && /previewBranchSync/.test(source)],
   ['branch sync preview is exported', /upsertBusinessRecord,\s*previewBranchSync,\s*isBranchMember/.test(source)],
-  ['duplicate local record IDs are reported as conflicts instead of silently overwritten', /duplicateKeys\\.add\\(key\\)/.test(source) && /duplicateLocalIds/.test(source)],
+  ['duplicate local record IDs are reported as conflicts instead of silently overwritten', /duplicateKeys\.add\(key\)/.test(source) && /duplicateLocalIds/.test(source)],
   ['malformed local collections are surfaced in the preview', /invalidCollections/.test(source)],
   ['no service-role secret is embedded', !/service_role\s*[:=]\s*['"][^'"]+['"]/i.test(source)]
 ];
