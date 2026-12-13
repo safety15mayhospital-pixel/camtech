@@ -908,25 +908,34 @@ window.exportDbJson = function () {
   URL.revokeObjectURL(url);
 };
 
-window.importDbJson = function (ev) {
-  const file = ev.target.files[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = () => {
-    try {
-      const parsed = JSON.parse(reader.result);
-      if (!parsed || !parsed.items) throw new Error();
-      APP.db = parsed;
-      saveDb(true);
-      refreshCurrentView();
-      showToast('تم استيراد قاعدة البيانات بنجاح', 'success');
-    } catch (_) {
-      showToast('ملف JSON غير صالح', 'error');
+const IMPORT_ALIASES={items:['items','products','inventory','الأصناف','الصنف','المنتجات','المخزون'],customers:['customers','clients','العملاء','العميل'],suppliers:['suppliers','vendors','الموردين','المورد'],invoices:['invoices','sales','الفواتير','المبيعات'],purchases:['purchases','المشتريات'],expenses:['expenses','المصروفات'],projects:['projects','المشاريع'],technicians:['technicians','employees','الفنيين'],maintenanceTickets:['maintenance','الصيانة','بلاغاتالصيانة'],quotations:['quotations','quotes','عروضالأسعار','مقايسات']};
+function importNorm(v){return String(v==null?'':v).toLowerCase().replace(/[\s_\-./\\:،؛()[\]{}]+/g,'').replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه');}
+function importCollection(name){const n=importNorm(name);return Object.keys(IMPORT_ALIASES).find(k=>k===n||IMPORT_ALIASES[k].some(a=>importNorm(a)===n))||null;}
+function inferImportCollection(rows,name){const all=Object.keys(rows[0]||{}).map(importNorm).join(' ')+' '+importNorm(name);const rules=[['customers',/اسمالعميل|رقمالعميل|customername|clientname/],['items',/اسمالصنف|كودالصنف|باركود|سعرالبيع|productname|itemcode|sku/],['suppliers',/اسمالمورد|رقمالمورد|suppliername/],['invoices',/رقمالفاتوره|تاريخالفاتوره|اجماليالفاتوره|invoiceno/],['projects',/اسمالمشروع|كودالمشروع|projectname/],['technicians',/اسمالفني|رقمالفني|technicianname/],['expenses',/بندالمصروف|نوعالمصروف|expense/]];const found=rules.find(x=>x[1].test(all));return found?found[0]:importCollection(name);}
+function parseImportCsv(text){const input=String(text).replace(/^\uFEFF/,'');const first=input.split(/\r?\n/,1)[0]||'';const delimiter=(first.match(/;/g)||[]).length>(first.match(/,/g)||[]).length?';':',';const rows=[];let row=[],cell='',quoted=false;for(let i=0;i<input.length;i++){const ch=input[i];if(ch==='"'&&quoted&&input[i+1]==='"'){cell+='"';i++;}else if(ch==='"')quoted=!quoted;else if(ch===delimiter&&!quoted){row.push(cell);cell='';}else if((ch==='\n'||ch==='\r')&&!quoted){if(ch==='\r'&&input[i+1]==='\n')i++;row.push(cell);if(row.some(x=>String(x).trim()))rows.push(row);row=[];cell='';}else cell+=ch;}row.push(cell);if(row.some(x=>String(x).trim()))rows.push(row);if(rows.length<2)throw new Error('ملف CSV لا يحتوي على بيانات');const headers=rows.shift().map(x=>String(x).trim());return rows.map(values=>Object.fromEntries(headers.map((h,i)=>[h,values[i]||''])));}
+function parseImportXml(text){const doc=new DOMParser().parseFromString(String(text),'application/xml');if(doc.querySelector('parsererror'))throw new Error('ملف XML غير صالح');return [...doc.documentElement.children].map(node=>Object.fromEntries([...node.children].map(c=>[c.tagName,c.textContent||''])));}
+function normalizeImportRow(row){const out={...row};const aliases={id:['id','code','الكود','رقم'],name:['name','title','اسم','الاسم','اسم العميل','اسم الصنف','اسم المورد'],phone:['phone','mobile','الهاتف','الموبايل'],price:['price','sellingprice','سعر','سعرالبيع'],cost:['cost','purchaseprice','سعرالشراء'],quantity:['quantity','qty','stock','الكمية','الكميه'],barcode:['barcode','باركود'],sku:['sku','itemcode','كودالصنف'],date:['date','التاريخ'],total:['total','amount','الإجمالي','الاجمالي']};for(const [target,names] of Object.entries(aliases)){if(out[target]!=null)continue;const found=Object.keys(row).find(k=>names.some(a=>importNorm(a)===importNorm(k)));if(found!=null)out[target]=row[found];}for(const key of ['price','cost','quantity','total']){if(out[key]!=null&&out[key]!==''){const n=Number(String(out[key]).replace(/[,،]/g,'').replace(/[^0-9.-]/g,''));if(Number.isFinite(n))out[key]=n;}}return out;}
+window.importDbJson=function(ev){
+ const input=ev&&ev.target,file=input&&input.files&&input.files[0];if(!file)return;const reset=()=>{if(input)input.value='';};const reader=new FileReader();reader.onerror=()=>{showToast('تعذر قراءة الملف','error');reset();};
+ reader.onload=()=>{
+  try{const name=String(file.name||'').toLowerCase();let groups={};
+   if(name.endsWith('.xlsx')||name.endsWith('.xls')){if(!window.XLSX)throw new Error('مكتبة Excel لم تُحمّل. تحقق من الإنترنت.');const wb=XLSX.read(reader.result,{type:'array',cellDates:true});for(const sheet of wb.SheetNames){const rows=XLSX.utils.sheet_to_json(wb.Sheets[sheet],{defval:'',raw:false});if(rows.length){const key=inferImportCollection(rows,sheet);if(key)groups[key]=rows;}}}
+   else if(name.endsWith('.csv')||name.endsWith('.xml')){const rows=name.endsWith('.csv')?parseImportCsv(reader.result):parseImportXml(reader.result);const key=inferImportCollection(rows,file.name);if(!key)throw new Error('تعذر تحديد نوع الجدول من أسماء الأعمدة. استخدم عناوين واضحة.');groups[key]=rows;}
+   else{const parsed=JSON.parse(reader.result),source=parsed.database||parsed.db||parsed.data||parsed.backup||parsed;if(!source||typeof source!=='object'||Array.isArray(source))throw new Error('تنسيق JSON غير مدعوم');for(const [n,rows] of Object.entries(source)){const key=importCollection(n);if(key&&Array.isArray(rows))groups[key]=rows;}}
+   if(!Object.keys(groups).length)throw new Error('لم يتم العثور على جداول معروفة في الملف.');
+   const counts=Object.entries(groups).map(([k,v])=>k+': '+v.length).join('، ');
+   openConfirmModal('معاينة استيراد البيانات','تم التعرف على: '+counts+'. سيتم دمج البيانات وتحديث السجلات المطابقة دون حذف البيانات الأخرى. هل تريد المتابعة؟',()=>{
+    const next={...APP.db},report=[];
+    for(const [key,rows] of Object.entries(groups)){const current=Array.isArray(next[key])?next[key].slice():[],index=new Map();current.forEach((x,i)=>{const id=String(x.id||x.sku||x.barcode||x.phone||'');if(id)index.set(id,i);});let added=0,updated=0;
+     for(const raw of rows){const item=normalizeImportRow(raw),id=String(item.id||item.sku||item.barcode||item.phone||'');if(id&&index.has(id)){const at=index.get(id);current[at]={...current[at],...item};updated++;}else{current.push(item);if(id)index.set(id,current.length-1);added++;}}
+     next[key]=current;report.push(key+': +'+added+' / تحديث '+updated);
     }
-  };
-  reader.readAsText(file);
+    APP.db=next;saveDb(true);refreshCurrentView();showToast('تم دمج البيانات: '+report.join(' | '),'success');
+   },true);
+  }catch(err){showToast(err.message||'ملف الاستيراد غير صالح','error');}finally{reset();}
+ };
+ if(/\.(xlsx|xls)$/i.test(file.name))reader.readAsArrayBuffer(file);else reader.readAsText(file,'UTF-8');
 };
-
 window.resetDemoDatabase = function () {
   openConfirmModal(
     'تصفير قاعدة البيانات',
