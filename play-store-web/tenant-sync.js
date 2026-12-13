@@ -254,6 +254,20 @@ window.CamTechTenantSync = (function () {
         return { ok: false, conflicts, stats, message: 'توجد تعارضات؛ لم ننفذ أي رفع أو تنزيل أو حذف.' };
       }
       const initialUploadCount = !binding ? planPush.filter(item => item.kind === 'new').length : 0;
+      const planned = {
+        uploadNew: planPush.filter(item => item.kind === 'new').length,
+        uploadUpdates: planPush.filter(item => item.kind === 'update').length,
+        uploadDeletes: planPush.filter(item => item.kind === 'delete').length,
+        downloadNew: planPull.filter(item => item.kind === 'new').length,
+        downloadUpdates: planPull.filter(item => item.kind === 'update').length,
+        applyCloudDeletes: planRemove.length
+      };
+      if (options.dryRun === true) {
+        return {
+          ok: true, preview: true, requiresInitialAdoption: initialUploadCount > 0,
+          initialUploadCount, planned, stats, conflicts: []
+        };
+      }
       if (initialUploadCount > 0 && options.allowInitialUpload !== true) {
         return {
           ok: false, requiresInitialAdoption: true, initialUploadCount,
