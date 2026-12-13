@@ -143,7 +143,7 @@ window.CamTechTenant = (function () {
     if (!authData.user) throw new Error('يجب تسجيل الدخول أولاً');
     const { error } = await c.from('camtech_member_branches').upsert({
       company_id: companyId, branch_id: branchId, user_id: userId, assigned_by: authData.user.id
-    }, { onConflict: 'company_id,branch_id,user_id' });
+    }, { onConflict: 'company_id,branch_id,user_id', ignoreDuplicates: true });
     if (error) throw error;
   }
 
