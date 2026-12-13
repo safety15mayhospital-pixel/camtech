@@ -11,10 +11,15 @@ const storage = new Map();
 let allowed = true;
 let remoteRows = [];
 let writeCalls = [];
+let duringListRead = null;
 
 const tenant = {
   async isBranchMember() { return allowed; },
-  async listBusinessRecords() { return JSON.parse(JSON.stringify(remoteRows)); },
+  async listBusinessRecords() {
+    const snapshot = JSON.parse(JSON.stringify(remoteRows));
+    if (duringListRead) { const action = duringListRead; duringListRead = null; action(); }
+    return snapshot;
+  },
   async upsertBusinessRecord(companyId, branchId, type, payload, expectedRevision, isDeleted) {
     writeCalls.push({ type, id: payload.id, expectedRevision, isDeleted });
     const index = remoteRows.findIndex(row => row.entity_type === type && row.record_id === String(payload.id));
@@ -162,7 +167,19 @@ const sync = sandbox.window.CamTechTenantSync;
   // A bound installation cannot be redirected to another company or branch.
   await assert.rejects(() => sync.syncBranch({ items: [] }, 'company-B', 'branch-B'), /مرتبط/);
 
-  console.log('PASS tenant sync: read-only preview, adoption approval, tenant binding, upload/download, three-way updates, conflict stop, tombstones, RLS gate, malformed rows');
+  // Changes made while the cloud read is in flight must stop before any write.
+  const changingDb = { items: [{ id: 'I-CHANGING', name: 'Before' }] };
+  sandbox.window.APP = { db: changingDb };
+  remoteRows = [];
+  const writesBeforeConcurrentEdit = writeCalls.length;
+  duringListRead = () => { changingDb.items[0].name = 'Changed during sync'; };
+  await assert.rejects(
+    () => sync.syncBranch(changingDb, 'company-A', 'branch-A'),
+    /تم تعديل قاعدة البيانات المحلية أثناء المزامنة/
+  );
+  assert.equal(writeCalls.length, writesBeforeConcurrentEdit);
+
+  console.log('PASS tenant sync: read-only preview, adoption approval, tenant binding, upload/download, three-way updates, conflict stop, tombstones, RLS gate, malformed rows, concurrent local edit guard');
 })().catch(error => {
   console.error(error);
   process.exitCode = 1;
