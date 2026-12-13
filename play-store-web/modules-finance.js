@@ -1326,6 +1326,12 @@ window.camtechTenantRunSync = async function () {
     if (!window.APP || !APP.db) throw new Error('قاعدة البيانات المحلية غير جاهزة');
     if (!window.CamTechTenantSync) throw new Error('محرك مزامنة الفروع غير محمل');
     if (output) output.textContent = 'جاري فحص السجلات والتعارضات قبل تنفيذ أي تغيير...';
+    const blocker = document.createElement('div');
+    blocker.id = 'camtech-tenant-sync-blocker';
+    blocker.style.cssText = 'position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(8,15,25,.72);color:#fff;font-weight:700;text-align:center;cursor:wait;';
+    blocker.textContent = 'جاري مزامنة بيانات الفرع. لا تغلق البرنامج أو تفصل الإنترنت حتى تظهر النتيجة.';
+    document.body.appendChild(blocker);
+    try {
     const allowInitialUpload = Boolean(document.getElementById('camtech-tenant-initial-upload-approval')?.checked);
     const result = await CamTechTenantSync.syncBranch(APP.db, companyId, branchId, { allowInitialUpload });
     if (result.requiresInitialAdoption) {
@@ -1342,11 +1348,18 @@ window.camtechTenantRunSync = async function () {
       showToast(message, 'error');
       return;
     }
+    if (await CamTechTenantSync.hashDatabase(APP.db) !== result.sourceHash) {
+      throw new Error('تغيرت قاعدة البيانات المحلية أثناء المزامنة؛ لم نعتمد نتائج التنزيل. أعد المزامنة.');
+    }
     if (result.databaseChanged) {
       if (!window.SyncEngine || typeof SyncEngine.saveLocalDb !== 'function') {
         throw new Error('محرك الحفظ المحلي غير متاح؛ لم نعتمد النسخة المنزّلة.');
       }
       await SyncEngine.saveLocalDb(result.database, false);
+      if (await CamTechTenantSync.hashDatabase(APP.db) !== result.sourceHash) {
+        await SyncEngine.saveLocalDb(APP.db, false);
+        throw new Error('حدث تعديل محلي أثناء حفظ نتائج المزامنة؛ أعد المزامنة. تم الحفاظ على قاعدة الجهاز الحالية.');
+      }
       APP.db = result.database;
       if (typeof refreshCurrentView === 'function') refreshCurrentView();
     }
@@ -1364,6 +1377,9 @@ window.camtechTenantRunSync = async function () {
     if (output) output.textContent = summary;
     camtechTenantSetStatus(summary, false);
     showToast('اكتملت مزامنة بيانات الفرع', 'success');
+    } finally {
+      blocker.remove();
+    }
   } catch (error) {
     if (output) output.textContent = error.message || 'فشلت المزامنة الآمنة';
     camtechTenantSetStatus(error.message || 'فشلت المزامنة الآمنة', true);
