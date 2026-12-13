@@ -441,7 +441,7 @@ APP.views.settings = function (el) {
           <div class="flex flex-wrap gap-2 mb-3">
             <button class="btn btn-success btn-sm" onclick="if(typeof markExternalBackupDone==='function') markExternalBackupDone(); if(window.SyncEngine) SyncEngine.shareBackupFile();">${icon('mail', 14)} إرسال نسخة لواتساب / Gmail</button>
             <button class="btn btn-primary btn-sm" onclick="exportDbJson()">تنزيل نسخة (JSON)</button>
-            <label class="btn btn-ghost btn-sm" style="cursor:pointer;">استرجاع من ملف<input type="file" accept=".json" style="display:none;" onchange="importDbJson(event)"></label>
+            <label class="btn btn-ghost btn-sm" style="cursor:pointer;">استيراد من أي برنامج<input type="file" accept=".json,.csv,.xlsx,.xls,.xml,application/json,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/xml,application/xml" style="display:none;" onchange="importDbJson(event)"></label>
           </div>
           <div class="table-wrap" style="max-height:170px;overflow-y:auto;">
             <table class="data-table">
@@ -576,7 +576,7 @@ APP.views.settings = function (el) {
             <button class="btn btn-primary btn-sm" onclick="createServerBackupNow()">نسخة احتياطية على الكمبيوتر</button>
             <button class="btn btn-ghost btn-sm" onclick="if(window.SyncEngine) SyncEngine.linkLocalBackupFile()">ربط ملف حفظ تلقائي</button>
             <button class="btn btn-success btn-sm" onclick="exportDbJson()">تصدير ملف JSON</button>
-            <label class="btn btn-ghost btn-sm" style="cursor:pointer;">استيراد ملف JSON<input type="file" accept=".json" style="display:none;" onchange="importDbJson(event)"></label>
+            <label class="btn btn-ghost btn-sm" style="cursor:pointer;">استيراد من أي برنامج<input type="file" accept=".json,.csv,.xlsx,.xls,.xml,application/json,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/xml,application/xml" style="display:none;" onchange="importDbJson(event)"></label>
             <button class="btn btn-danger btn-sm" onclick="resetDemoDatabase()">تصفير لبيانات البداية</button>
           </div>
           <div id="server-backups-list" class="text-xs text-sub">جاري تحميل قائمة النسخ الاحتياطية...</div>
