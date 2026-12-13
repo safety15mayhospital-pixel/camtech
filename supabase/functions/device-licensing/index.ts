@@ -150,6 +150,13 @@ Deno.serve(async (req) => {
             !Number.isInteger(paid_extra_devices) || paid_extra_devices < 0) {
           return json({ error: "بيانات عدد الأجهزة غير صحيحة" }, 400);
         }
+        const { count, error: countError } = await admin
+          .from("camtech_licensed_devices").select("id", { count: "exact", head: true })
+          .eq("company_id", company_id).eq("status", "active");
+        if (countError) throw countError;
+        if ((count ?? 0) > included_devices + paid_extra_devices) {
+          return json({ error: "عدد المقاعد الجديد أقل من عدد الأجهزة النشطة حالياً. عطّل جهازاً أولاً." }, 409);
+        }
         const { error } = await admin.from("camtech_device_licenses").upsert({
           company_id, included_devices, paid_extra_devices, updated_at: new Date().toISOString(),
         }, { onConflict: "company_id" });
