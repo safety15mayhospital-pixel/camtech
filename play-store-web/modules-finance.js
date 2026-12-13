@@ -410,11 +410,12 @@ APP.views.settings = function (el) {
 
         <div class="card card-pad">
           <h3 class="font-black text-base mb-2 flex items-center gap-2">${icon('user', 18)} المستخدمون وصلاحيات الدخول</h3>
+          <div class="flex justify-end mb-2"><button class="btn btn-primary btn-sm" onclick="openUserEditor()">${icon('plus', 14)} إضافة مستخدم</button></div>
           <div class="flex flex-col gap-2">
             ${(APP.db.users || []).map(u => `
-              <div class="elevated p-2 flex items-center justify-between">
-                <div><strong>${esc(u.name)}</strong> <span class="text-xs text-muted">(${u.role === 'admin' ? 'مدير شامل' : u.role === 'cashier' ? 'مبيعات وكاشير' : 'مهندس/فني'})</span></div>
-                <span class="text-xs text-sub">PIN: ${esc(u.pin || 'بدون')}</span>
+              <div class="elevated p-2 flex flex-wrap items-center justify-between gap-2">
+                <div><strong>${esc(u.name)}</strong> <span class="text-xs text-muted">(${u.role === 'admin' ? 'مدير شامل' : u.role === 'cashier' ? 'مبيعات وكاشير' : u.role === 'tech' ? 'مهندس/فني' : 'دور غير معروف'})</span><div class="text-xs text-sub">${u.pinHash ? 'محمي برمز PIN' : 'لم يتم إعداد PIN'}${u.id === (APP.db.settings || {}).activeUserId ? ' • المستخدم الحالي' : ''}</div></div>
+                <div class="flex gap-1"><button class="btn btn-ghost btn-sm" onclick="openUserEditor('${esc(u.id)}')">تعديل</button><button class="btn btn-ghost btn-sm" onclick="setUserPin('${esc(u.id)}')">PIN</button><button class="btn btn-danger btn-sm" onclick="deleteManagedUser('${esc(u.id)}')">حذف</button></div>
               </div>
             `).join('')}
           </div>
@@ -425,9 +426,13 @@ APP.views.settings = function (el) {
         <div class="card card-pad">
           <div class="flex items-center justify-between gap-2 mb-2">
             <h3 class="font-black text-base flex items-center gap-2">${icon('save', 18)} النسخ الاحتياطي التلقائي (محلي طول العمر + Gmail)</h3>
-            <button class="btn btn-primary btn-sm" onclick="if(typeof runDailyAutoSnapshot==='function'){runDailyAutoSnapshot(true); refreshCurrentView(); showToast('تم حفظ نسخة احتياطية الآن','success');}">${icon('save', 14)} حفظ لقطة الآن</button>
+            <button class="btn btn-primary btn-sm" onclick="if(typeof runDailyAutoSnapshot==='function'){runDailyAutoSnapshot(true).then(ok=>{refreshCurrentView();showToast(ok?'تم حفظ نسخة احتياطية مشفرة الآن':'تعذر حفظ النسخة الاحتياطية',ok?'success':'error');});}">${icon('save', 14)} حفظ لقطة الآن</button>
           </div>
-          <p class="text-xs text-muted mb-3">يحفظ البرنامج بياناتك محلياً بشكل دائم + لقطات يومية تلقائية على جهازك، ويمكن ربط جيميل العميل بضغطة واحدة ليُرسل نسخة عند كل حركة فور توفر الإنترنت.</p>
+          <p class="text-xs text-muted mb-3">يحفظ البرنامج بياناتك محلياً + لقطات يومية على جهازك (يُحتفظ بآخر 7 نسخ فقط). النسخ إلى Gmail يرسل ملف قاعدة البيانات كاملاً كمرفق إلى البريد المرتبط، ولا يبدأ تلقائياً إلا بعد موافقتك الصريحة.</p>
+          <label class="elevated p-2 mb-3 text-xs flex items-center gap-2" style="cursor:pointer;">
+            <input type="checkbox" ${localStorage.getItem('camtech_gmail_auto_consent_v1') === '1' ? 'checked' : ''} onchange="setGmailAutoBackupConsent(this.checked)">
+            أوافق على إرسال نسخة من قاعدة بيانات CamTech كاملة تلقائياً إلى حساب Gmail المرتبط بعد كل تعديل عند توفر الإنترنت.
+          </label>
           <div class="elevated p-2 mb-3 text-xs flex flex-wrap items-center justify-between gap-2">
             <div>
               <strong>النسخ التلقائي لـ Gmail العميل:</strong>
@@ -441,7 +446,7 @@ APP.views.settings = function (el) {
           <div class="flex flex-wrap gap-2 mb-3">
             <button class="btn btn-success btn-sm" onclick="if(typeof markExternalBackupDone==='function') markExternalBackupDone(); if(window.SyncEngine) SyncEngine.shareBackupFile();">${icon('mail', 14)} إرسال نسخة لواتساب / Gmail</button>
             <button class="btn btn-primary btn-sm" onclick="exportDbJson()">تنزيل نسخة (JSON)</button>
-            <label class="btn btn-ghost btn-sm" style="cursor:pointer;">استيراد من أي برنامج<input type="file" accept=".json,.csv,.xlsx,.xls,.xml,application/json,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/xml,application/xml" style="display:none;" onchange="importDbJson(event)"></label>
+            <label class="btn btn-ghost btn-sm" style="cursor:pointer;">استيراد من أي برنامج (Excel / CSV / JSON / XML)<input type="file" accept=".json,.csv,.xlsx,.xls,.xml,application/json,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/xml,application/xml" style="display:none;" onchange="importDbJson(event)"></label>
           </div>
           <div class="table-wrap" style="max-height:170px;overflow-y:auto;">
             <table class="data-table">
@@ -576,7 +581,7 @@ APP.views.settings = function (el) {
             <button class="btn btn-primary btn-sm" onclick="createServerBackupNow()">نسخة احتياطية على الكمبيوتر</button>
             <button class="btn btn-ghost btn-sm" onclick="if(window.SyncEngine) SyncEngine.linkLocalBackupFile()">ربط ملف حفظ تلقائي</button>
             <button class="btn btn-success btn-sm" onclick="exportDbJson()">تصدير ملف JSON</button>
-            <label class="btn btn-ghost btn-sm" style="cursor:pointer;">استيراد من أي برنامج<input type="file" accept=".json,.csv,.xlsx,.xls,.xml,application/json,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/xml,application/xml" style="display:none;" onchange="importDbJson(event)"></label>
+            <label class="btn btn-ghost btn-sm" style="cursor:pointer;">استيراد من أي برنامج (Excel / CSV / JSON / XML)<input type="file" accept=".json,.csv,.xlsx,.xls,.xml,application/json,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/xml,application/xml" style="display:none;" onchange="importDbJson(event)"></label>
             <button class="btn btn-danger btn-sm" onclick="resetDemoDatabase()">تصفير لبيانات البداية</button>
           </div>
           <div id="server-backups-list" class="text-xs text-sub">جاري تحميل قائمة النسخ الاحتياطية...</div>
@@ -885,57 +890,261 @@ window.openAppsScriptSetupModal = function () {
   openModal('ربط البرنامج بحساب جوجل (Drive + Gmail) مجاناً في دقيقتين', `
     <div class="text-xs flex flex-col gap-2 mb-3">
       <div class="elevated p-2"><strong>1.</strong> افتح <a href="https://script.google.com" target="_blank" style="color:var(--accent);">https://script.google.com</a> وسجل الدخول بحساب الـ Gmail الخاص بك ثم اضغط <strong>New Project</strong>.</div>
-      <div class="elevated p-2"><strong>2.</strong> امسح الكود الموجود والصق الكود التالي، وغيّر كلمة السر <code>SYNC_KEY</code> إن أردت:</div>
+      <div class="elevated p-2"><strong>2.</strong> امسح الكود الموجود والصق الكود التالي. <strong>غيّر قيمة <code>SYNC_KEY</code> إلى كلمة سر طويلة وعشوائية (32 حرفاً أو أكثر) واستخدم نفس القيمة في إعدادات CamTech.</strong> لن تعمل المزامنة إذا تركت القيمة الافتراضية.</div>
       <textarea id="apps-script-code-box" rows="10" dir="ltr" readonly style="font-family:monospace;font-size:11px;">${esc(code)}</textarea>
       <div><button class="btn btn-primary btn-sm" onclick="copyTextValue(document.getElementById('apps-script-code-box').value)">نسخ الكود</button></div>
       <div class="elevated p-2"><strong>3.</strong> من الأعلى اضغط <strong>Deploy → New deployment</strong> ثم اختر النوع <strong>Web app</strong>:
         <br>• Execute as: <strong>Me (حسابك)</strong>
         <br>• Who has access: <strong>Anyone (أي شخص يملك الرابط)</strong>
         <br>ثم اضغط <strong>Deploy</strong> ووافق على الصلاحيات (Drive + Gmail).</div>
-      <div class="elevated p-2"><strong>4.</strong> انسخ رابط <strong>Web app URL</strong> والصقه في خانة <strong>رابط سحابة جوجل</strong> هنا في الإعدادات واضغط حفظ. بعدها سيتزامن الكمبيوتر والموبايل تلقائياً عند توفر النت!</div>
+      <div class="elevated p-2"><strong>4.</strong> انسخ رابط <strong>Web app URL</strong> والصقه في خانة <strong>رابط سحابة جوجل</strong>، واكتب نفس كلمة السر في خانة مفتاح المزامنة ثم اضغط حفظ. إذا كان لديك سكربت منشور من إصدار سابق، حدّث الكود ثم اختر <strong>Deploy → Manage deployments → Edit → New version → Deploy</strong> حتى يعمل سحب البيانات عبر POST بدلاً من وضع المفتاح في الرابط.</div>
     </div>
   `, `<button class="btn btn-ghost" onclick="closeModal()">إغلاق</button>`, 'lg');
 };
 
-window.exportDbJson = function () {
-  const blob = new Blob([JSON.stringify(APP.db, null, 2)], { type: 'application/json;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `camtech_backup_${todayYmd()}.json`;
-  if (typeof markExternalBackupDone === 'function') markExternalBackupDone();
-  a.click();
-  URL.revokeObjectURL(url);
+window.exportDbJson = async function () {
+  try {
+    if (!window.SyncEngine || !SyncEngine.isDatabaseVaultReady()) throw new Error('خزنة قاعدة البيانات غير مفتوحة.');
+    const envelope = await SyncEngine.encryptBackupEnvelope(APP.db);
+    const blob = new Blob([JSON.stringify(envelope, null, 2)], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `camtech_encrypted_backup_${todayYmd()}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    if (typeof markExternalBackupDone === 'function') markExternalBackupDone();
+    showToast('تم إنشاء نسخة احتياطية مشفرة. استخدم كلمة المرور الرئيسية لاستعادتها.', 'success');
+  } catch (err) { showToast('تعذر إنشاء النسخة المشفرة: ' + err.message, 'error'); }
 };
 
-const IMPORT_ALIASES={items:['items','products','inventory','الأصناف','الصنف','المنتجات','المخزون'],customers:['customers','clients','العملاء','العميل'],suppliers:['suppliers','vendors','الموردين','المورد'],invoices:['invoices','sales','الفواتير','المبيعات'],purchases:['purchases','المشتريات'],expenses:['expenses','المصروفات'],projects:['projects','المشاريع'],technicians:['technicians','employees','الفنيين'],maintenanceTickets:['maintenance','الصيانة','بلاغاتالصيانة'],quotations:['quotations','quotes','عروضالأسعار','مقايسات']};
-function importNorm(v){return String(v==null?'':v).toLowerCase().replace(/[\s_\-./\\:،؛()[\]{}]+/g,'').replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه');}
-function importCollection(name){const n=importNorm(name);return Object.keys(IMPORT_ALIASES).find(k=>k===n||IMPORT_ALIASES[k].some(a=>importNorm(a)===n))||null;}
-function inferImportCollection(rows,name){const all=Object.keys(rows[0]||{}).map(importNorm).join(' ')+' '+importNorm(name);const rules=[['customers',/اسمالعميل|رقمالعميل|customername|clientname/],['items',/اسمالصنف|كودالصنف|باركود|سعرالبيع|productname|itemcode|sku/],['suppliers',/اسمالمورد|رقمالمورد|suppliername/],['invoices',/رقمالفاتوره|تاريخالفاتوره|اجماليالفاتوره|invoiceno/],['projects',/اسمالمشروع|كودالمشروع|projectname/],['technicians',/اسمالفني|رقمالفني|technicianname/],['expenses',/بندالمصروف|نوعالمصروف|expense/]];const found=rules.find(x=>x[1].test(all));return found?found[0]:importCollection(name);}
-function parseImportCsv(text){const input=String(text).replace(/^\uFEFF/,'');const first=input.split(/\r?\n/,1)[0]||'';const delimiter=(first.match(/;/g)||[]).length>(first.match(/,/g)||[]).length?';':',';const rows=[];let row=[],cell='',quoted=false;for(let i=0;i<input.length;i++){const ch=input[i];if(ch==='"'&&quoted&&input[i+1]==='"'){cell+='"';i++;}else if(ch==='"')quoted=!quoted;else if(ch===delimiter&&!quoted){row.push(cell);cell='';}else if((ch==='\n'||ch==='\r')&&!quoted){if(ch==='\r'&&input[i+1]==='\n')i++;row.push(cell);if(row.some(x=>String(x).trim()))rows.push(row);row=[];cell='';}else cell+=ch;}row.push(cell);if(row.some(x=>String(x).trim()))rows.push(row);if(rows.length<2)throw new Error('ملف CSV لا يحتوي على بيانات');const headers=rows.shift().map(x=>String(x).trim());return rows.map(values=>Object.fromEntries(headers.map((h,i)=>[h,values[i]||''])));}
-function parseImportXml(text){const doc=new DOMParser().parseFromString(String(text),'application/xml');if(doc.querySelector('parsererror'))throw new Error('ملف XML غير صالح');return [...doc.documentElement.children].map(node=>Object.fromEntries([...node.children].map(c=>[c.tagName,c.textContent||''])));}
-function normalizeImportRow(row){const out={...row};const aliases={id:['id','code','الكود','رقم'],name:['name','title','اسم','الاسم','اسم العميل','اسم الصنف','اسم المورد'],phone:['phone','mobile','الهاتف','الموبايل'],price:['price','sellingprice','سعر','سعرالبيع'],cost:['cost','purchaseprice','سعرالشراء'],quantity:['quantity','qty','stock','الكمية','الكميه'],barcode:['barcode','باركود'],sku:['sku','itemcode','كودالصنف'],date:['date','التاريخ'],total:['total','amount','الإجمالي','الاجمالي']};for(const [target,names] of Object.entries(aliases)){if(out[target]!=null)continue;const found=Object.keys(row).find(k=>names.some(a=>importNorm(a)===importNorm(k)));if(found!=null)out[target]=row[found];}for(const key of ['price','cost','quantity','total']){if(out[key]!=null&&out[key]!==''){const n=Number(String(out[key]).replace(/[,،]/g,'').replace(/[^0-9.-]/g,''));if(Number.isFinite(n))out[key]=n;}}return out;}
-window.importDbJson=function(ev){
- const input=ev&&ev.target,file=input&&input.files&&input.files[0];if(!file)return;const reset=()=>{if(input)input.value='';};const reader=new FileReader();reader.onerror=()=>{showToast('تعذر قراءة الملف','error');reset();};
- reader.onload=()=>{
-  try{const name=String(file.name||'').toLowerCase();let groups={};
-   if(name.endsWith('.xlsx')||name.endsWith('.xls')){if(!window.XLSX)throw new Error('مكتبة Excel لم تُحمّل. تحقق من الإنترنت.');const wb=XLSX.read(reader.result,{type:'array',cellDates:true});for(const sheet of wb.SheetNames){const rows=XLSX.utils.sheet_to_json(wb.Sheets[sheet],{defval:'',raw:false});if(rows.length){const key=inferImportCollection(rows,sheet);if(key)groups[key]=rows;}}}
-   else if(name.endsWith('.csv')||name.endsWith('.xml')){const rows=name.endsWith('.csv')?parseImportCsv(reader.result):parseImportXml(reader.result);const key=inferImportCollection(rows,file.name);if(!key)throw new Error('تعذر تحديد نوع الجدول من أسماء الأعمدة. استخدم عناوين واضحة.');groups[key]=rows;}
-   else{const parsed=JSON.parse(reader.result),source=parsed.database||parsed.db||parsed.data||parsed.backup||parsed;if(!source||typeof source!=='object'||Array.isArray(source))throw new Error('تنسيق JSON غير مدعوم');for(const [n,rows] of Object.entries(source)){const key=importCollection(n);if(key&&Array.isArray(rows))groups[key]=rows;}}
-   if(!Object.keys(groups).length)throw new Error('لم يتم العثور على جداول معروفة في الملف.');
-   const counts=Object.entries(groups).map(([k,v])=>k+': '+v.length).join('، ');
-   openConfirmModal('معاينة استيراد البيانات','تم التعرف على: '+counts+'. سيتم دمج البيانات وتحديث السجلات المطابقة دون حذف البيانات الأخرى. هل تريد المتابعة؟',()=>{
-    const next={...APP.db},report=[];
-    for(const [key,rows] of Object.entries(groups)){const current=Array.isArray(next[key])?next[key].slice():[],index=new Map();current.forEach((x,i)=>{const id=String(x.id||x.sku||x.barcode||x.phone||'');if(id)index.set(id,i);});let added=0,updated=0;
-     for(const raw of rows){const item=normalizeImportRow(raw),id=String(item.id||item.sku||item.barcode||item.phone||'');if(id&&index.has(id)){const at=index.get(id);current[at]={...current[at],...item};updated++;}else{current.push(item);if(id)index.set(id,current.length-1);added++;}}
-     next[key]=current;report.push(key+': +'+added+' / تحديث '+updated);
-    }
-    APP.db=next;saveDb(true);refreshCurrentView();showToast('تم دمج البيانات: '+report.join(' | '),'success');
-   },true);
-  }catch(err){showToast(err.message||'ملف الاستيراد غير صالح','error');}finally{reset();}
- };
- if(/\.(xlsx|xls)$/i.test(file.name))reader.readAsArrayBuffer(file);else reader.readAsText(file,'UTF-8');
+// استيراد مرن من أنظمة ERP/POS الأخرى: JSON كامل أو CSV مُصدّر من Excel.
+const IMPORT_COLLECTION_ALIASES = {
+  items: ['items','item','products','product','inventory','stock','الأصناف','الصنف','المنتجات','المنتج','المخزون','اصناف','منتجات'],
+  customers: ['customers','customer','clients','client','العملاء','العميل','عملاء','زبائن'],
+  suppliers: ['suppliers','supplier','vendors','vendor','الموردين','المورد','الموردون'],
+  invoices: ['invoices','invoice','sales','sale','salesinvoices','الفواتير','فواتير','المبيعات','فاتورة'],
+  purchases: ['purchases','purchase','purchaseinvoices','المشتريات','فواتيرالشراء'],
+  expenses: ['expenses','expense','المصروفات','المصروفات','مصروفات'],
+  projects: ['projects','project','jobs','ال projects','المشاريع','المشروع','التركيبات','التركيب'],
+  technicians: ['technicians','technician','employees','staff','الفنيين','الفنيون','الفنيين','الموظفين'],
+  maintenanceTickets: ['maintenancetickets','maintenance','tickets','servicetickets','الصيانة','بلاغاتالصيانة','أوامرالصيانة'],
+  quotations: ['quotations','quotation','quotes','estimates','عروضالأسعار','عروضاسعار','مقايسات','مقايسة'],
+  accounts: ['accounts','account','الحسابات','الحساب'],
+  treasuryTx: ['treasurytx','transactions','cashtransactions','حركةالخزينة','حركاتالخزينة','القيود'],
+  serialRegistry: ['serialregistry','serials','serialnumbers','السيريالات','الأرقامالمسلسلة'],
+  bundles: ['bundles','packages','الباقات','الباقة'],
+  amcContracts: ['amccontracts','contracts','عقودالصيانة','العقود']
 };
+function importKeyNorm(value) {
+  return String(value == null ? '' : value).toLowerCase().replace(/[\s_\-./\\:،؛()[\]{}]+/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
+}
+function identifyImportCollection(key) {
+  const n = importKeyNorm(key);
+  for (const [collection, aliases] of Object.entries(IMPORT_COLLECTION_ALIASES)) {
+    if (aliases.some(a => importKeyNorm(a) === n)) return collection;
+  }
+  return null;
+}
+function parseImportCsv(text) {
+  const first = String(text).split(/\r?\n/, 1)[0] || '';
+  const delimiter = (first.match(/;/g) || []).length > (first.match(/,/g) || []).length ? ';' : ',';
+  const rows = []; let row = []; let cell = ''; let quoted = false;
+  const input = String(text).replace(/^\uFEFF/, '');
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (ch === '"' && quoted && input[i + 1] === '"') { cell += '"'; i++; }
+    else if (ch === '"') quoted = !quoted;
+    else if (ch === delimiter && !quoted) { row.push(cell); cell = ''; }
+    else if ((ch === '\n' || ch === '\r') && !quoted) {
+      if (ch === '\r' && input[i + 1] === '\n') i++;
+      row.push(cell); if (row.some(v => String(v).trim())) rows.push(row); row = []; cell = '';
+    } else cell += ch;
+  }
+  row.push(cell); if (row.some(v => String(v).trim())) rows.push(row);
+  if (rows.length < 2) throw new Error('ملف CSV لا يحتوي على صفوف بيانات');
+  const headers = rows.shift().map(h => String(h).trim());
+  return rows.map(values => Object.fromEntries(headers.map((h, i) => [h, values[i] == null ? '' : values[i].trim()])));
+}
+function normalizeImportedRow(row) {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
+  const out = { ...row };
+  const aliases = {
+    id: ['id','code','رقم','الكود','كود','رقمالصنف','رقمالعميل','رقمالفاتورة'],
+    name: ['name','title','customername','suppliername','productname','اسم','الاسم','اسم العميل','اسم الصنف','اسم المورد','البيان'],
+    phone: ['phone','mobile','telephone','tel','الهاتف','الموبايل','رقمالهاتف','التليفون'],
+    address: ['address','العنوان'],
+    balance: ['balance','الرصيد','رصيد'],
+    price: ['price','sellingprice','unitprice','سعر','سعرالبيع','سعرالوحدة'],
+    cost: ['cost','purchaseprice','سعرالشراء','التكلفة'],
+    quantity: ['quantity','qty','stock','الكمية','الكميه','الرصيدالمخزني'],
+    sku: ['sku','itemcode','productcode','كودالصنف','كودالمنتج'],
+    barcode: ['barcode','باركود'],
+    notes: ['notes','note','ملاحظات','ملاحظة'],
+    date: ['date','createdat','التاريخ','تاريخ'],
+    total: ['total','grandtotal','amount','الإجمالي','الاجمالي','المبلغ'],
+    customerId: ['customerid','clientid','كودالعميل','رقمالعميل'],
+    supplierId: ['supplierid','vendorid','كودالمورد','رقمالمورد']
+  };
+  const existing = new Set(Object.keys(out).map(importKeyNorm));
+  for (const [target, names] of Object.entries(aliases)) {
+    if (out[target] != null || existing.has(importKeyNorm(target))) continue;
+    const found = Object.keys(row).find(k => names.some(a => importKeyNorm(a) === importKeyNorm(k)));
+    if (found != null) out[target] = row[found];
+  }
+  for (const key of ['price','cost','quantity','balance','total']) {
+    if (out[key] != null && out[key] !== '') {
+      const n = Number(String(out[key]).replace(/[,،]/g, '').replace(/[^0-9.-]/g, ''));
+      if (Number.isFinite(n)) out[key] = n;
+    }
+  }
+  return out;
+}
+function mergeImportedRows(current, incoming) {
+  const result = Array.isArray(current) ? current.slice() : [];
+  const index = new Map();
+  const keyOf = item => {
+    if (!item || typeof item !== 'object') return 'v:' + String(item);
+    if (item.id != null && String(item.id).trim()) return 'id:' + String(item.id).trim().toLowerCase();
+    for (const field of ['sku','barcode','invoiceNo','number','phone']) {
+      if (item[field] != null && String(item[field]).trim()) return field + ':' + String(item[field]).trim().toLowerCase();
+    }
+    return null;
+  };
+  result.forEach((item, i) => { const k = keyOf(item); if (k) index.set(k, i); });
+  let added = 0, updated = 0;
+  for (const raw of incoming) {
+    const item = normalizeImportedRow(raw);
+    const k = keyOf(item);
+    if (k && index.has(k)) {
+      const at = index.get(k);
+      result[at] = { ...result[at], ...item };
+      updated++;
+    } else {
+      result.push(item);
+      if (k) index.set(k, result.length - 1);
+      added++;
+    }
+  }
+  return { rows: result, added, updated };
+}
+function parseImportXml(text) {
+  const doc = new DOMParser().parseFromString(String(text), 'application/xml');
+  if (doc.querySelector('parsererror')) throw new Error('ملف XML غير صالح');
+  const nodes = [...doc.documentElement.children];
+  if (!nodes.length) throw new Error('ملف XML لا يحتوي على سجلات');
+  return nodes.map(node => {
+    const row = {};
+    [...node.children].forEach(child => { row[child.tagName] = child.textContent || ''; });
+    return row;
+  });
+}
+function inferImportCollection(rows, fallbackName = '') {
+  const headers = Object.keys((rows && rows[0]) || {}).map(importKeyNorm);
+  const text = headers.join(' ') + ' ' + importKeyNorm(fallbackName);
+  const rules = [
+    ['customers', /اسمالعميل|رقمالعميل|customername|clientname|customerid/],
+    ['items', /اسمالصنف|كودالصنف|باركود|سعرالبيع|productname|itemcode|sku/],
+    ['suppliers', /اسمالمورد|رقمالمورد|suppliername|vendorname/],
+    ['invoices', /رقمالفاتوره|تاريخالفاتوره|اجماليالفاتوره|invoiceno|invoice number/],
+    ['projects', /اسمالمشروع|كودالمشروع|projectname/],
+    ['maintenanceTickets', /رقمالبلاغ|بلاغالصيانه|maintenanceticket/],
+    ['technicians', /اسمالفني|رقمالفني|technicianname/],
+    ['expenses', /بندالمصروف|نوعالمصروف|expense/],
+    ['purchases', /فاتورهالشراء|رقمالشراء|purchaseinvoice/]
+  ];
+  const found = rules.find(([, pattern]) => pattern.test(text));
+  return found ? found[0] : identifyImportCollection(fallbackName);
+}
+window.importDbJson = function (ev) {
+  const input = ev && ev.target;
+  const file = input && input.files && input.files[0];
+  if (!file) return;
+  const resetPicker = () => { if (input) input.value = ''; };
+  const reader = new FileReader();
+  reader.onerror = () => { showToast('تعذر قراءة الملف', 'error'); resetPicker(); };
+  reader.onload = async () => {
+    try {
+      let parsed;
+      const isExcel = /\.xlsx?$/i.test(file.name);
+      const isXml = /\.xml$/i.test(file.name);
+      const isCsv = /\.csv$/i.test(file.name) || /text\/csv/i.test(file.type);
+      if (isExcel) {
+        if (!window.XLSX) throw new Error('مكتبة Excel لم تُحمّل. تحقق من الإنترنت ثم أعد المحاولة.');
+        const workbook = XLSX.read(reader.result, { type: 'array', cellDates: true });
+        parsed = {};
+        for (const sheetName of workbook.SheetNames) {
+          const rows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { defval: '', raw: false });
+          if (rows.length) {
+            const collection = inferImportCollection(rows, sheetName);
+            parsed[collection || sheetName] = rows;
+          }
+        }
+        if (!Object.keys(parsed).length) throw new Error('ملف Excel لا يحتوي على صفوف بيانات');
+      } else if (isXml) {
+        const rows = parseImportXml(reader.result);
+        const collection = inferImportCollection(rows, file.name);
+        if (!collection) throw new Error('تعذر تحديد نوع جدول XML من أسماء الأعمدة. استخدم ملف Excel أو CSV بعناوين واضحة.');
+        parsed = { [collection]: rows };
+      } else if (isCsv) {
+        const rows = parseImportCsv(reader.result);
+        const headerText = Object.keys(rows[0] || {}).join(' ') + ' ' + file.name;
+        const candidates = Object.keys(IMPORT_COLLECTION_ALIASES).map(k => ({ key: k, score: IMPORT_COLLECTION_ALIASES[k].filter(a => importKeyNorm(headerText).includes(importKeyNorm(a))).length }));
+        candidates.sort((a,b) => b.score - a.score);
+        let collection = candidates[0] && candidates[0].score > 0 ? candidates[0].key : null;
+        if (!collection) {
+          const h = importKeyNorm(headerText);
+          if (/اسمالعميل|رقمالعميل|تليفونالعميل|هاتفالعميل/.test(h)) collection = 'customers';
+          else if (/اسمالصنف|كودالصنف|باركود|سعرالبيع/.test(h)) collection = 'items';
+          else if (/اسمالمورد|رقمالمورد/.test(h)) collection = 'suppliers';
+          else if (/رقمالفاتوره|تاريخالفاتوره|اجماليالفاتوره/.test(h)) collection = 'invoices';
+          else if (/اسمالمشروع|كودالمشروع/.test(h)) collection = 'projects';
+          else if (/رقمالبلاغ|بلاغالصيانه/.test(h)) collection = 'maintenanceTickets';
+        }
+        if (!collection) throw new Error('لم أستطع تحديد نوع البيانات من عناوين الأعمدة. استخدم ملف JSON أو صدّر CSV واضحاً باسم جدول البيانات.');
+        parsed = { [collection]: rows };
+      } else if (!isCsv && !isXml && !isExcel) parsed = JSON.parse(reader.result);
+      if (!isCsv && !isXml && !isExcel && window.SyncEngine && SyncEngine.isEncryptedBackup(parsed)) {
+        parsed = await SyncEngine.decryptBackupEnvelope(parsed);
+      }
+      if (!parsed || typeof parsed !== 'object') throw new Error('تنسيق الملف غير مدعوم');
+      let source = parsed.database || parsed.db || parsed.data || parsed.backup || parsed;
+      if (Array.isArray(source)) throw new Error('ملف JSON عبارة عن قائمة واحدة؛ استخدم CSV لهذا الجدول أو JSON يحتوي جداول النظام.');
+      const recognized = {};
+      for (const [key, value] of Object.entries(source)) {
+        const collection = identifyImportCollection(key);
+        if (collection && Array.isArray(value)) recognized[collection] = value;
+      }
+      if (!Object.keys(recognized).length) throw new Error('لم يتم العثور على جداول معروفة مثل الأصناف أو العملاء أو الفواتير أو الموردين.');
+      const counts = Object.entries(recognized).map(([key, rows]) => `${key}: ${rows.length}`).join('، ');
+      openConfirmModal(
+        'معاينة استيراد البيانات',
+        `تم التعرف على ${Object.keys(recognized).length} جدول/جداول (${counts}). سيتم دمج السجلات مع بيانات CamTech الحالية، وتحديث السجل المطابق عند تطابق الرقم أو الكود أو الهاتف أو الاسم. لن يتم حذف الجداول الأخرى أو إعدادات المستخدمين وكلمات PIN. هل تريد المتابعة؟`,
+        () => {
+          try {
+            const next = { ...APP.db };
+            const report = [];
+            for (const [collection, rows] of Object.entries(recognized)) {
+              const merged = mergeImportedRows(next[collection], rows);
+              next[collection] = merged.rows;
+              report.push(`${collection}: +${merged.added} / تحديث ${merged.updated}`);
+            }
+            APP.db = next;
+            saveDb(true);
+            if (typeof refreshCurrentView === 'function') refreshCurrentView();
+            showToast('تم دمج البيانات: ' + report.join(' | '), 'success');
+          } catch (err) { showToast('فشل الاستيراد: ' + err.message, 'error'); }
+        },
+        true
+      );
+    } catch (err) {
+      showToast(err.message === 'Unexpected end of JSON input' ? 'ملف JSON غير مكتمل' : (err.message || 'ملف الاستيراد غير صالح'), 'error');
+    } finally { resetPicker(); }
+  };
+  if (/\.xlsx?$/i.test(file.name)) reader.readAsArrayBuffer(file);
+  else reader.readAsText(file, 'UTF-8');
+};
+
 window.resetDemoDatabase = function () {
   openConfirmModal(
     'تصفير قاعدة البيانات',
