@@ -102,6 +102,8 @@ const sync = sandbox.window.CamTechTenantSync;
 
   // A local deletion becomes a revision-checked cloud tombstone.
   db.items[0].name = 'Cloud edit';
+  cloudItem.payload.name = 'Cloud edit';
+  cloudItem.revision = 3;
   sync.commitBaseline('company-A', 'branch-A', {
     version: 1,
     records: {
