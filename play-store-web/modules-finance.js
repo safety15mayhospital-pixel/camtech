@@ -427,6 +427,16 @@ APP.views.settings = function (el) {
             <div class="flex gap-2"><input id="camtech-sb-company" type="text" placeholder="اسم الشركة"><button class="btn btn-primary btn-sm" onclick="camtechTenantCreateCompany()">إنشاء شركة</button></div>
             <div class="flex flex-wrap gap-2 mt-2"><button class="btn btn-ghost btn-sm" onclick="camtechTenantLoadCompanies()">تحديث قائمة الشركات</button></div>
             <div id="camtech-tenant-companies" class="text-xs text-sub mt-2">لم يتم تحميل الشركات بعد.</div>
+            <div class="border-t pt-3 mt-3">
+              <label class="field-label">الشركة المحددة لإدارة الفروع</label>
+              <select id="camtech-sb-company-select" class="w-full" onchange="camtechTenantSelectCompany(this.value)"><option value="">حمّل الشركات أولاً</option></select>
+              <div class="grid grid-2 gap-2 mt-2">
+                <div><label class="field-label">اسم الفرع الجديد</label><input id="camtech-sb-branch-name" type="text" placeholder="اسم الفرع"></div>
+                <div><label class="field-label">كود الفرع</label><input id="camtech-sb-branch-code" type="text" dir="ltr" placeholder="BR-02"></div>
+              </div>
+              <div class="flex gap-2 mt-2"><button class="btn btn-primary btn-sm" onclick="camtechTenantCreateBranch()">إنشاء فرع</button><button class="btn btn-ghost btn-sm" onclick="camtechTenantLoadBranches()">تحديث الفروع</button></div>
+              <div id="camtech-tenant-branches" class="text-xs text-sub mt-2">اختر شركة لعرض فروعها.</div>
+            </div>
           </div>
           <div id="camtech-tenant-status" class="text-xs text-sub mt-3" role="status">لم يتم اختبار اتصال Supabase من هذا الجهاز.</div>
         </div>
@@ -1224,6 +1234,49 @@ window.camtechTenantCreateCompany = async function () {
     showToast(error.message || 'تعذر إنشاء الشركة', 'error');
   }
 };
+window.camtechTenantSelectCompany = async function (companyId) {
+  window.camtechTenantSelectedCompanyId = companyId || '';
+  await window.camtechTenantLoadBranches();
+};
+window.camtechTenantLoadBranches = async function () {
+  const companyId = window.camtechTenantSelectedCompanyId;
+  const el = document.getElementById('camtech-tenant-branches');
+  if (!companyId) { if (el) el.textContent = 'اختر شركة لعرض فروعها.'; return; }
+  try {
+    const branches = await CamTechTenant.listBranches(companyId);
+    if (el) {
+      el.replaceChildren();
+      if (!branches.length) el.textContent = 'لا توجد فروع ظاهرة لهذا الحساب.';
+      branches.forEach(branch => {
+        const row = document.createElement('div');
+        row.className = 'elevated p-2 mb-1';
+        row.textContent = branch.name + (branch.is_main ? ' — الفرع الرئيسي' : '') + (branch.code ? ' (' + branch.code + ')' : '');
+        el.appendChild(row);
+      });
+    }
+  } catch (error) {
+    if (el) el.textContent = error.message || 'تعذر تحميل الفروع';
+    camtechTenantSetStatus(error.message || 'تعذر تحميل الفروع', true);
+  }
+};
+window.camtechTenantCreateBranch = async function () {
+  try {
+    const companyId = window.camtechTenantSelectedCompanyId;
+    const name = document.getElementById('camtech-sb-branch-name')?.value || '';
+    const code = document.getElementById('camtech-sb-branch-code')?.value || '';
+    if (!companyId) throw new Error('اختر الشركة أولاً');
+    if (name.trim().length < 2) throw new Error('اكتب اسم الفرع (حرفان على الأقل)');
+    await CamTechTenant.createBranch(companyId, name, code);
+    document.getElementById('camtech-sb-branch-name').value = '';
+    document.getElementById('camtech-sb-branch-code').value = '';
+    await camtechTenantLoadBranches();
+    camtechTenantSetStatus('تم إنشاء الفرع وربطه بالشركة المحددة.', false);
+    showToast('تم إنشاء الفرع بنجاح', 'success');
+  } catch (error) {
+    camtechTenantSetStatus(error.message || 'تعذر إنشاء الفرع', true);
+    showToast(error.message || 'تعذر إنشاء الفرع', 'error');
+  }
+};
 window.camtechTenantLoadCompanies = async function () {
   try {
     const companies = await CamTechTenant.listCompanies();
@@ -1237,6 +1290,24 @@ window.camtechTenantLoadCompanies = async function () {
         row.textContent = company.name + ' — ' + company.id;
         el.appendChild(row);
       });
+    }
+    const select = document.getElementById('camtech-sb-company-select');
+    if (select) {
+      const previous = select.value;
+      select.replaceChildren();
+      const placeholder = document.createElement('option');
+      placeholder.value = '';
+      placeholder.textContent = companies.length ? 'اختر الشركة' : 'لا توجد شركات';
+      select.appendChild(placeholder);
+      companies.forEach(company => {
+        const option = document.createElement('option');
+        option.value = company.id;
+        option.textContent = company.name;
+        select.appendChild(option);
+      });
+      const selected = companies.some(company => company.id === previous) ? previous : (companies[0]?.id || '');
+      select.value = selected;
+      window.camtechTenantSelectCompany(selected);
     }
     camtechTenantSetStatus('تم تحميل ' + companies.length + ' شركة من Supabase.', false);
   } catch (error) {
