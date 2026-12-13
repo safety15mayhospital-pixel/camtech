@@ -197,6 +197,8 @@ window.CamTechTenant = (function () {
   async function previewBranchSync(database, companyId, branchId) {
     if (!database || typeof database !== 'object' || Array.isArray(database)) throw new Error('قاعدة البيانات المحلية غير صالحة');
     if (!companyId || !branchId) throw new Error('اختر الشركة والفرع أولاً');
+    // Do not let an RLS-filtered empty response masquerade as an empty cloud branch.
+    if (!(await isBranchMember(companyId, branchId))) throw new Error('ليس لديك صلاحية الوصول إلى هذا الفرع؛ أوقفنا المعاينة لحماية البيانات');
     const entityTypes = ['items','bundles','customers','suppliers','technicians','accounts','invoices','quotations','projects','maintenanceTickets','amcContracts','purchases','expenses','treasuryTx','serialRegistry'];
     const remote = await listBusinessRecords(companyId, branchId);
     const remoteByKey = new Map(remote.map(row => [row.entity_type + ':' + row.record_id, row]));
