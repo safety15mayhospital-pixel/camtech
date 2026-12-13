@@ -50,6 +50,7 @@ jobs:
           npm install --save-exact @capacitor/core@6.2.0 @capacitor/cli@6.2.0 @capacitor/android@6.2.0
           npx cap init CamTech com.camtech.erp --web-dir www
           npx cap add android
+          npx cap sync android
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
           const version = JSON.parse(fs.readFileSync('../version.json', 'utf8'));
@@ -60,7 +61,6 @@ jobs:
           if (!/versionCode\s+\d+/.test(gradle) || !/versionName\s+["'][^"']+["']/.test(gradle)) throw new Error('Android version configuration failed');
           fs.writeFileSync(file, gradle);
           NODE
-          npx cap sync android
       - name: Build debug APK
         run: cd cap-build/android && chmod +x gradlew && ./gradlew --no-daemon assembleDebug
       - name: Upload debug APK
