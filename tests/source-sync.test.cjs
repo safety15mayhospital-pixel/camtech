@@ -20,7 +20,8 @@ const mirroredFiles = [
   'icons.js',
   'licensing.js',
   'tenant-cloud.js',
-  'tenant-sync.js'
+  'tenant-sync.js',
+  'sw.js'
 ];
 
 for (const file of mirroredFiles) {
