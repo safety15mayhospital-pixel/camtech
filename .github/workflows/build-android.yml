@@ -106,8 +106,16 @@ jobs:
           fi
           cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/CamTech.apk
 
+      - name: Validate release signing configuration
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_target == 'both' }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
+            echo "Release signing is not configured. Add all four ANDROID_* GitHub Actions secrets before requesting a release build."
+            exit 1
+          fi
+
       - name: Build and sign release APK
-        if: ${{ github.event_name == 'workflow_dispatch' && env.ANDROID_KEYSTORE_BASE64 != '' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_target == 'both' && env.ANDROID_KEYSTORE_BASE64 != '' && env.ANDROID_KEYSTORE_PASSWORD != '' && env.ANDROID_KEY_ALIAS != '' && env.ANDROID_KEY_PASSWORD != '' }}
         env:
           KEYSTORE_PASSWORD: ${{ env.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ env.ANDROID_KEY_ALIAS }}
@@ -120,9 +128,11 @@ jobs:
           "$BUILD_TOOLS/zipalign" -v -p 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/CamTech-aligned.apk"
           "$BUILD_TOOLS/apksigner" sign --ks "$RUNNER_TEMP/camtech-release.jks" --ks-key-alias "$KEY_ALIAS" --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD --out "$RUNNER_TEMP/CamTech.apk" "$RUNNER_TEMP/CamTech-aligned.apk"
           "$BUILD_TOOLS/apksigner" verify "$RUNNER_TEMP/CamTech.apk"
+          mkdir -p app/build/outputs/apk/release
+          cp "$RUNNER_TEMP/CamTech.apk" app/build/outputs/apk/release/CamTech.apk
 
       - name: Publish signed APK to GitHub Releases
-        if: ${{ github.event_name == 'workflow_dispatch' && env.ANDROID_KEYSTORE_BASE64 != '' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_target == 'both' && env.ANDROID_KEYSTORE_BASE64 != '' && env.ANDROID_KEYSTORE_PASSWORD != '' && env.ANDROID_KEY_ALIAS != '' && env.ANDROID_KEY_PASSWORD != '' }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VERSION_NAME }}
@@ -137,5 +147,6 @@ jobs:
           name: CamTech-APK
           path: |
             cap-build/android/app/build/outputs/apk/debug/CamTech.apk
+            cap-build/android/app/build/outputs/apk/release/CamTech.apk
             cap-build/android/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: ignore
