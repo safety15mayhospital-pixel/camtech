@@ -104,10 +104,11 @@ Deno.serve(async (req) => {
         if (decision === "active") {
           const { data: license, error: licenseError } = await admin
             .from("camtech_device_licenses")
-            .select("included_devices, paid_extra_devices, status, expires_at")
+            .select("included_devices, paid_extra_devices, status, starts_at, expires_at")
             .eq("company_id", device.company_id).maybeSingle();
           if (licenseError) throw licenseError;
           if (!license || license.status !== "active" ||
+              (license.starts_at && new Date(license.starts_at) > new Date()) ||
               (license.expires_at && new Date(license.expires_at) <= new Date())) {
             return json({ error: "لا يوجد اشتراك فعال لهذا العميل" }, 409);
           }
@@ -177,10 +178,11 @@ Deno.serve(async (req) => {
       if (!membership) return json({ error: "ليس لديك صلاحية لهذه الشركة" }, 403);
 
       const { data: license, error: licenseError } = await admin
-        .from("camtech_device_licenses").select("status, expires_at")
+        .from("camtech_device_licenses").select("status, starts_at, expires_at")
         .eq("company_id", company_id).maybeSingle();
       if (licenseError) throw licenseError;
       if (!license || license.status !== "active" ||
+          (license.starts_at && new Date(license.starts_at) > new Date()) ||
           (license.expires_at && new Date(license.expires_at) <= new Date())) {
         return json({ error: "اشتراك العميل غير فعال" }, 403);
       }
@@ -216,6 +218,17 @@ Deno.serve(async (req) => {
         .eq("company_id", company_id).eq("user_id", user.id).eq("is_active", true).maybeSingle();
       if (memberError) throw memberError;
       if (!membership) return json({ error: "ليس لديك صلاحية لهذه الشركة" }, 403);
+
+      const { data: license, error: licenseError } = await admin
+        .from("camtech_device_licenses").select("status, starts_at, expires_at")
+        .eq("company_id", company_id).maybeSingle();
+      if (licenseError) throw licenseError;
+      if (!license || license.status !== "active" ||
+          (license.starts_at && new Date(license.starts_at) > new Date()) ||
+          (license.expires_at && new Date(license.expires_at) <= new Date())) {
+        return json({ error: "اشتراك العميل غير فعال" }, 403);
+      }
+
       const hash = await fingerprintHash(fingerprint);
       const { data, error } = await admin.from("camtech_licensed_devices")
         .select("id, status, last_seen_at").eq("company_id", company_id)
