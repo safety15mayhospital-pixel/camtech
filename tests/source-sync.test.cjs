@@ -18,7 +18,9 @@ const mirroredFiles = [
   'enhancements.css',
   'manifest.json',
   'icons.js',
-  'licensing.js'
+  'licensing.js',
+  'tenant-cloud.js',
+  'tenant-sync.js'
 ];
 
 for (const file of mirroredFiles) {
