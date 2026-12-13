@@ -1,0 +1,44 @@
+name: Materialize CamTech V8 archive
+
+on:
+  push:
+    paths:
+      - '.github/workflows/materialize-v8.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  extract-and-commit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract V8 archive and restore missing folders
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/camtech-v8
+          unzip -q CamTech-V8-Phase8-Android-Release-Preparation.zip -d /tmp/camtech-v8
+          SRC=/tmp/camtech-v8/camtech-main
+          test -d "$SRC/admin-tools"
+          test -d "$SRC/original-source"
+          cp -a "$SRC/admin-tools" .
+          cp -a "$SRC/original-source" .
+          mkdir -p tests supabase/migrations
+          cp -a "$SRC/tests/." tests/
+          cp -a "$SRC/supabase/migrations/." supabase/migrations/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add admin-tools original-source tests supabase/migrations
+          if git diff --cached --quiet; then
+            echo "No extracted changes to commit."
+          else
+            git commit -m "Restore remaining CamTech V8 source and admin tools"
+            git push origin HEAD:main
+          fi
