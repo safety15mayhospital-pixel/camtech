@@ -16,7 +16,7 @@ const checks = [
   ['branch membership is checked server-side', /rpc\('camtech_is_branch_member'/.test(source)],
   ['business records can be read by company and branch', /function listBusinessRecords/.test(source) && /eq\('branch_id', branchId\)/.test(source)],
   ['business records are written through revision-checked RPC', /function upsertBusinessRecord/.test(source) && /camtech_upsert_business_record/.test(source)],
-  ['business record read and write methods are exported to the app', /assignMemberToBranch,\s*listBusinessRecords,\s*upsertBusinessRecord,\s*isBranchMember/.test(source)],
+  ['business record read and write methods are exported to the app', /assignMemberToBranch,\s*listBusinessRecords,\s*upsertBusinessRecord,\s*previewBranchSync,\s*isBranchMember/.test(source)],
   ['branch sync preview is read-only and compares local and cloud records', /async function previewBranchSync/.test(source) && /stableJson\(local\) === stableJson\(cloud\.payload\)/.test(source) && /previewBranchSync/.test(source)],
   ['branch sync preview is exported', /upsertBusinessRecord,\s*previewBranchSync,\s*isBranchMember/.test(source)],
   ['no service-role secret is embedded', !/service_role\s*[:=]\s*['"][^'"]+['"]/i.test(source)]
