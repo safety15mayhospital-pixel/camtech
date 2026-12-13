@@ -44,8 +44,10 @@ async function fingerprintHash(value: unknown) {
   if (typeof value !== "string" || value.length < 16 || value.length > 512) {
     throw new Error("بصمة الجهاز غير صالحة");
   }
-  const bytes = new TextEncoder().encode(value + pepper);
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const key = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(pepper), { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
+  );
+  const digest = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
@@ -134,7 +136,7 @@ Deno.serve(async (req) => {
       }
       const { data: membership, error: memberError } = await admin
         .from("camtech_company_members").select("company_id")
-        .eq("company_id", company_id).eq("user_id", user.id).maybeSingle();
+        .eq("company_id", company_id).eq("user_id", user.id).eq("is_active", true).maybeSingle();
       if (memberError) throw memberError;
       if (!membership) return json({ error: "ليس لديك صلاحية لهذه الشركة" }, 403);
 
