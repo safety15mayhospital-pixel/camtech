@@ -132,7 +132,7 @@ const sync = sandbox.window.CamTechTenantSync;
   // A cloud tombstone removes an unchanged local record in the bound branch.
   const z = { id: 'I-Z', name: 'Delete me' };
   remoteRows.push({ entity_type: 'items', record_id: 'I-Z', payload: z, revision: 1, is_deleted: false });
-  let dbZ = { items: [z] };
+  let dbZ = { items: [z], customers: [{ id: 'C-1', name: 'Cloud customer' }] };
   result = await sync.syncBranch(dbZ, 'company-A', 'branch-A');
   assert.equal(result.ok, true);
   sync.commitBaseline('company-A', 'branch-A', result.baseline);
