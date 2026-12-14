@@ -524,7 +524,7 @@ window.openCartSerialModal = function (idx) {
     return `
       <div class="serial-input-row">
         <span class="serial-index-badge">${i + 1}</span>
-        <input type="text" class="cart-serial-field" data-sidx="${i}" value="${esc(val)}" placeholder="امسح السيريال بالباركود أو اكتبه ثم Enter..." oninput="checkSerialDuplicateField(this)" onkeydown="handleSerialFieldKey(event, ${i}, ${count})">
+        <input type="text" class="cart-serial-field" data-sidx="${i}" data-item-id="${esc(row.itemId)}" value="${esc(val)}" placeholder="امسح السيريال بالباركود أو اكتبه ثم Enter..." oninput="checkSerialDuplicateField(this)" onkeydown="handleSerialFieldKey(event, ${i}, ${count})">
         <span class="serial-dup-hint text-xs"></span>
       </div>
     `;
@@ -568,7 +568,7 @@ window.checkSerialDuplicateField = function (inp) {
   const allVals = Array.from(document.querySelectorAll('.cart-serial-field')).map(x => x.value.trim().toLowerCase()).filter(Boolean);
   const dupInModal = allVals.filter(v => v === val).length > 1;
   if (dupInModal) hint.innerHTML = `<span class="badge badge-red">مكرر في الإدخال</span>`;
-  else if (existing && existing.status === 'in_stock' && existing.itemId === APP.posCart.find(r => r.serials && r.serials.includes(inp.value.trim()))?.itemId) hint.innerHTML = `<span class="badge badge-green">متاح بالمخزن</span>`;
+  else if (existing && existing.status === 'in_stock' && existing.itemId === inp.dataset.itemId) hint.innerHTML = `<span class="badge badge-green">متاح بالمخزن</span>`;
   else if (existing && existing.status === 'in_stock') hint.innerHTML = `<span class="badge badge-amber">مسجل لصنف آخر</span>`;
   else if (existing) hint.innerHTML = `<span class="badge badge-amber">مباع / مسجل سابقاً</span>`;
   else hint.innerHTML = `<span class="text-green">${icon('check', 14)}</span>`;
@@ -919,27 +919,32 @@ window.renderInvoicesTableOnly = function () {
     `;
   } else {
     const filteredSerials = (db.serialRegistry || []).filter(s =>
-      !q || (s.serial + ' ' + s.itemName + ' ' + s.customerName + ' ' + s.invoiceNo).toLowerCase().includes(q)
+      !q || (String(s.serial || '') + ' ' + String(s.itemName || '') + ' ' + String(s.customerName || '') + ' ' + String(s.invoiceNo || '') + ' ' + String(s.purchaseInvoiceNo || '') + ' ' + String(s.supplierName || '')).toLowerCase().includes(q)
     );
     wrap.innerHTML = `
       <table class="data-table">
-        <thead><tr><th>السيريال نمبر (SN)</th><th>الصنف</th><th>رقم الفاتورة</th><th>العميل</th><th>تاريخ البيع</th><th>نهاية الضمان</th><th>حالة الضمان</th></tr></thead>
+        <thead><tr><th>السيريال (SN)</th><th>الصنف / الموديل</th><th>فاتورة الشراء</th><th>المورد</th><th>الحالة</th><th>فاتورة البيع</th><th>العميل</th><th>تاريخ البيع</th><th>نهاية الضمان</th></tr></thead>
         <tbody>
           ${filteredSerials.map(s => {
-            const isReturned = Boolean(s.returned || s.warrantyEnd === 'مرتجع');
-            const valid = !isReturned && s.warrantyEnd !== 'بدون ضمان' && s.warrantyEnd >= todayYmd();
+            const inStock = s.status === 'in_stock';
+            const isReturned = Boolean(s.returned || s.status === 'returned' || s.warrantyEnd === 'مرتجع');
+            const valid = !isReturned && !inStock && s.warrantyEnd !== 'بدون ضمان' && s.warrantyEnd >= todayYmd();
+            const stateLabel = isReturned ? '<span class="badge badge-red">مرتجع</span>' : (inStock ? '<span class="badge badge-green">بالمخزن</span>' : (s.status === 'sold' || s.invoiceNo ? '<span class="badge badge-blue">مباع</span>' : '<span class="badge badge-slate">غير محدد</span>'));
+            const warrantyLabel = inStock ? '<span class="badge badge-slate">يبدأ عند البيع</span>' : (isReturned ? '<span class="badge badge-red">مرتجع</span>' : (s.warrantyEnd === 'بدون ضمان' ? '<span class="badge badge-slate">بدون ضمان</span>' : (valid ? '<span class="badge badge-green">ساري</span>' : (s.warrantyEnd ? '<span class="badge badge-red">منتهي</span>' : '-'))));
             return `
               <tr>
                 <td class="font-black text-accent">${esc(s.serial)}</td>
-                <td>${esc(s.itemName)}</td>
-                <td class="font-bold">${esc(s.invoiceNo)}</td>
-                <td>${esc(s.customerName)}</td>
-                <td class="text-xs">${esc(s.soldDate)}</td>
-                <td class="text-xs">${esc(s.warrantyEnd)}</td>
-                <td>${isReturned ? '<span class="badge badge-red">مرتجع</span>' : (s.warrantyEnd === 'بدون ضمان' ? '<span class="badge badge-slate">بدون ضمان</span>' : (valid ? '<span class="badge badge-green">ساري</span>' : '<span class="badge badge-red">منتهي</span>'))}</td>
+                <td><div class="font-bold">${esc(s.itemName)}</div><div class="text-xs text-muted">${esc([s.manufacturer || s.brand, s.model].filter(Boolean).join(' • '))}</div></td>
+                <td class="text-xs">${esc(s.purchaseInvoiceNo || '-')}</td>
+                <td class="text-xs">${esc(s.supplierName || '-')}</td>
+                <td>${stateLabel}</td>
+                <td class="font-bold">${esc(s.invoiceNo || '-')}</td>
+                <td>${esc(s.customerName || '-')}</td>
+                <td class="text-xs">${esc(s.soldDate || '-')}</td>
+                <td><div class="text-xs">${esc(s.warrantyEnd || '-')}</div><div>${warrantyLabel}</div></td>
               </tr>
             `;
-          }).join('') || '<tr><td colspan="7" class="text-muted text-center p-4">لا توجد سيريالات مطابقة</td></tr>'}
+          }).join('') || '<tr><td colspan="9" class="text-muted text-center p-4">لا توجد سيريالات مطابقة</td></tr>'}
         </tbody>
       </table>
     `;
