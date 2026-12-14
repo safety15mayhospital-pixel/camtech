@@ -790,7 +790,7 @@ window.printInvoiceDoc = function (inv, thermal = false) {
         <tbody>
           ${inv.items.map(it => `
             <tr style="border-bottom:1px dotted #ccc;">
-              <td>${esc(it.name)}${it.serials && it.serials.length ? `<br><small>SN: ${esc(it.serials.join(', '))}</small>` : ''}</td>
+              <td>${esc(it.name)}${it.serials && it.serials.length ? `<br><small style="display:block;direction:ltr;text-align:left;word-break:break-all;">السيريال:<br>${it.serials.map(sn => esc(sn)).join('<br>')}</small>` : ''}</td>
               <td style="text-align:center;">${it.qty}</td>
               <td style="text-align:left;">${num(it.qty) * num(it.price)}</td>
             </tr>
@@ -833,7 +833,7 @@ window.printInvoiceDoc = function (inv, thermal = false) {
             <td>${it.qty}</td>
             <td>${fmtMoney(it.price)}</td>
             <td>${it.warrantyMonths ? it.warrantyMonths + ' شهر' : '-'}</td>
-            <td style="font-size:10.5px;">${it.serials && it.serials.length ? esc(it.serials.join(' , ')) : '-'}</td>
+            <td style="font-size:10.5px;">${it.serials && it.serials.length ? it.serials.map(sn => esc(sn)).join('<br>') : '-'}</td>
             <td><strong>${fmtMoney(num(it.qty) * num(it.price))}</strong></td>
           </tr>
         `).join('')}
