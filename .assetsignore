@@ -1,0 +1,15 @@
+.gitignore
+.github/
+admin-tools/
+desktop/
+original-source/
+owner-admin/
+play-store-web/
+supabase/
+tests/
+*.zip
+*.md
+*.txt
+build-android.yml
+license-issuer.js
+license-payload.template.json
