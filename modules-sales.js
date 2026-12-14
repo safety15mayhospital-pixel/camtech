@@ -1029,7 +1029,7 @@ window.lookupSerialRecord = function () {
       <div class="mt-4 pt-3" style="border-top:1px solid var(--border-soft);">
         <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
           <div class="font-black">سجل صيانة هذا الجهاز (${serviceTickets.length})</div>
-          <button class="btn btn-primary btn-sm" onclick="openNewTicketModal('${esc(s.serial)}')">${icon('plus', 13)} فتح تذكرة صيانة</button>
+          <button class="btn btn-primary btn-sm" onclick="openNewTicketModal(decodeURIComponent('${encodeURIComponent(s.serial)}'))">${icon('plus', 13)} فتح تذكرة صيانة</button>
         </div>
         ${serviceTickets.length ? serviceTickets.slice(0, 8).map(t => '<div class="flex flex-wrap items-center justify-between gap-2 py-2" style="border-top:1px solid var(--border-soft);"><div><div class="font-bold text-sm">' + esc(t.ticketNo) + ' — ' + esc(t.status || 'غير محدد') + '</div><div class="text-xs text-muted">' + esc(t.createdAt || '-') + ' • ' + esc(t.problem || 'بدون وصف للعطل') + '</div><div class="text-xs text-muted">الفني: ' + esc(t.technicianName || '-') + ' • التكلفة: ' + fmtMoney(t.totalCost) + '</div></div></div>').join('') : '<div class="text-xs text-muted py-2">لا توجد تذاكر صيانة سابقة لهذا السيريال.</div>'}
       </div>
