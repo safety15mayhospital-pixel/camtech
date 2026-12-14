@@ -439,7 +439,9 @@ APP.views.settings = function (el) {
               <div class="border-t pt-3 mt-3">
                 <label class="field-label">الفرع المحدد لمعاينة المزامنة</label>
                 <select id="camtech-sb-branch-select" class="w-full" onchange="window.camtechTenantSelectedBranchId=this.value"><option value="">اختر الفرع</option></select>
-                <button class="btn btn-success btn-sm mt-2" onclick="camtechTenantPreviewSync()">معاينة اختلافات بيانات هذا الفرع</button>
+                <div class="flex flex-wrap gap-2 mt-2"><button class="btn btn-success btn-sm" onclick="camtechTenantPreviewSync()">معاينة اختلافات بيانات هذا الفرع</button><button class="btn btn-primary btn-sm" onclick="camtechTenantRunSync()">تنفيذ المزامنة الآمنة</button></div>
+                <p class="text-xs text-muted mt-2">ترفع الإضافات، وتنزّل السجلات الجديدة، وتتعامل مع التعديلات وفق آخر خط أساس. تتوقف بالكامل عند أي تعارض غير محسوم. لا تستخدمها قبل مراجعة نسخة احتياطية.</p>
+                <label class="text-xs text-sub flex items-start gap-2 mt-2"><input id="camtech-tenant-initial-upload-approval" type="checkbox" style="margin-top:2px;"> أوافق صراحةً على رفع بيانات هذا الجهاز إلى الشركة والفرع المحددين عند أول مزامنة. كل تثبيت سيظل مرتبطاً بفرع واحد.</label>
                 <div id="camtech-tenant-sync-preview" class="text-xs text-sub mt-2">المعاينة لا تغيّر أي بيانات.</div>
               </div>
             </div>
@@ -1290,23 +1292,98 @@ window.camtechTenantPreviewSync = async function () {
     const branchId = document.getElementById('camtech-sb-branch-select')?.value || window.camtechTenantSelectedBranchId;
     if (!companyId || !branchId) throw new Error('اختر الشركة والفرع أولاً');
     if (!window.APP || !APP.db) throw new Error('قاعدة البيانات المحلية غير جاهزة');
-    if (output) output.textContent = 'جاري قراءة ومقارنة السجلات دون تعديلها...';
-    const report = await CamTechTenant.previewBranchSync(APP.db, companyId, branchId);
-    const summary = 'سجلات محلية فقط: ' + report.localOnly +
-      ' | سجلات سحابية فقط: ' + report.cloudOnly +
-      ' | متطابقة: ' + report.identical +
-      ' | اختلافات تحتاج قراراً: ' + report.conflicts +
-      ' | محذوفة سحابياً: ' + report.deletedInCloud +
-      ' | سجلات محلية غير صالحة: ' + report.invalidLocal +
-      ' | مجموعات غير صالحة: ' + report.invalidCollections +
-      ' | سجلات سحابية غير صالحة: ' + report.invalidCloud +
-      ' | معرّفات محلية مكررة: ' + report.duplicateLocalIds +
-      ' | سجلات سحابية مكررة: ' + report.duplicateCloudRecords;
-    if (output) output.textContent = summary + ' — لم يتم رفع أو تنزيل أو حذف أي بيانات.';
-    camtechTenantSetStatus('اكتملت معاينة المزامنة للفرع المحدد دون تغيير البيانات.', false);
+    if (!window.CamTechTenantSync) throw new Error('محرك مزامنة الفروع غير محمل');
+    if (output) output.textContent = 'جاري فحص السجلات والتعارضات دون تنفيذ أي كتابة...';
+    const report = await CamTechTenantSync.syncBranch(APP.db, companyId, branchId, { dryRun: true });
+    if (!report.ok) {
+      const examples = (report.conflicts || []).slice(0, 5).map(item => item.key + ': ' + item.reason).join(' | ');
+      const message = report.message + ' عدد التعارضات: ' + (report.conflicts || []).length + (examples ? ' — ' + examples : '');
+      if (output) output.textContent = message;
+      camtechTenantSetStatus(message, true);
+      return;
+    }
+    const p = report.planned;
+    let summary = 'معاينة فقط — رفع جديد: ' + p.uploadNew +
+      '، تحديثات مرفوعة: ' + p.uploadUpdates +
+      '، حذف مرفوع: ' + p.uploadDeletes +
+      '، تنزيل جديد: ' + p.downloadNew +
+      '، تحديثات منزّلة: ' + p.downloadUpdates +
+      '، حذف سحابي سيُطبق: ' + p.applyCloudDeletes + '.';
+    if (report.requiresInitialAdoption) summary += ' هذه أول مزامنة وبها ' + report.initialUploadCount + ' سجل محلي؛ يلزم تحديد موافقة الرفع الصريحة قبل التنفيذ.';
+    if (output) output.textContent = summary + ' لم يتم تغيير أي بيانات.';
+    camtechTenantSetStatus('اكتملت المعاينة دون تغيير البيانات.', false);
   } catch (error) {
     if (output) output.textContent = error.message || 'تعذرت معاينة المزامنة';
     camtechTenantSetStatus(error.message || 'تعذرت معاينة المزامنة', true);
+  }
+};
+window.camtechTenantRunSync = async function () {
+  const output = document.getElementById('camtech-tenant-sync-preview');
+  try {
+    const companyId = window.camtechTenantSelectedCompanyId;
+    const branchId = document.getElementById('camtech-sb-branch-select')?.value || window.camtechTenantSelectedBranchId;
+    if (!companyId || !branchId) throw new Error('اختر الشركة والفرع أولاً');
+    if (!window.APP || !APP.db) throw new Error('قاعدة البيانات المحلية غير جاهزة');
+    if (!window.CamTechTenantSync) throw new Error('محرك مزامنة الفروع غير محمل');
+    if (output) output.textContent = 'جاري فحص السجلات والتعارضات قبل تنفيذ أي تغيير...';
+    const blocker = document.createElement('div');
+    blocker.id = 'camtech-tenant-sync-blocker';
+    blocker.style.cssText = 'position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(8,15,25,.72);color:#fff;font-weight:700;text-align:center;cursor:wait;';
+    blocker.textContent = 'جاري مزامنة بيانات الفرع. لا تغلق البرنامج أو تفصل الإنترنت حتى تظهر النتيجة.';
+    document.body.appendChild(blocker);
+    try {
+    const allowInitialUpload = Boolean(document.getElementById('camtech-tenant-initial-upload-approval')?.checked);
+    const result = await CamTechTenantSync.syncBranch(APP.db, companyId, branchId, { allowInitialUpload });
+    if (result.requiresInitialAdoption) {
+      const message = result.message + ' سجلات محلية جاهزة للرفع: ' + result.initialUploadCount + '، سجلات سحابية جاهزة للتنزيل: ' + result.plannedDownloadCount + '.';
+      if (output) output.textContent = message + ' ضع علامة الموافقة الصريحة ثم اضغط تنفيذ المزامنة مرة أخرى.';
+      camtechTenantSetStatus(message, false);
+      return;
+    }
+    if (!result.ok) {
+      const examples = (result.conflicts || []).slice(0, 5).map(item => item.key + ': ' + item.reason).join(' | ');
+      const message = result.message || 'توجد تعارضات تمنع المزامنة.';
+      if (output) output.textContent = message + ' عدد التعارضات: ' + result.conflicts.length + (examples ? ' — ' + examples : '');
+      camtechTenantSetStatus(message, true);
+      showToast(message, 'error');
+      return;
+    }
+    if (await CamTechTenantSync.hashDatabase(APP.db) !== result.sourceHash) {
+      throw new Error('تغيرت قاعدة البيانات المحلية أثناء المزامنة؛ لم نعتمد نتائج التنزيل. أعد المزامنة.');
+    }
+    if (result.databaseChanged) {
+      if (!window.SyncEngine || typeof SyncEngine.saveLocalDb !== 'function') {
+        throw new Error('محرك الحفظ المحلي غير متاح؛ لم نعتمد النسخة المنزّلة.');
+      }
+      await SyncEngine.saveLocalDb(result.database, false);
+      if (await CamTechTenantSync.hashDatabase(APP.db) !== result.sourceHash) {
+        await SyncEngine.saveLocalDb(APP.db, false);
+        throw new Error('حدث تعديل محلي أثناء حفظ نتائج المزامنة؛ أعد المزامنة. تم الحفاظ على قاعدة الجهاز الحالية.');
+      }
+      APP.db = result.database;
+      if (typeof refreshCurrentView === 'function') refreshCurrentView();
+    }
+    CamTechTenantSync.commitBaseline(companyId, branchId, result.baseline);
+    const approval = document.getElementById('camtech-tenant-initial-upload-approval');
+    if (approval) approval.checked = false;
+    const s = result.stats;
+    const summary = 'تمت المزامنة الآمنة — رفع جديد: ' + s.uploadedNew +
+      '، تحديثات مرفوعة: ' + s.uploadedUpdates +
+      '، حذف مرفوع: ' + s.uploadedDeletes +
+      '، تنزيل جديد: ' + s.downloadedNew +
+      '، تحديثات منزّلة: ' + s.downloadedUpdates +
+      '، حذف سحابي مطبق: ' + s.appliedCloudDeletes +
+      '، سجلات متطابقة: ' + s.identical + '.';
+    if (output) output.textContent = summary;
+    camtechTenantSetStatus(summary, false);
+    showToast('اكتملت مزامنة بيانات الفرع', 'success');
+    } finally {
+      blocker.remove();
+    }
+  } catch (error) {
+    if (output) output.textContent = error.message || 'فشلت المزامنة الآمنة';
+    camtechTenantSetStatus(error.message || 'فشلت المزامنة الآمنة', true);
+    showToast(error.message || 'فشلت المزامنة الآمنة', 'error');
   }
 };
 window.camtechTenantCreateBranch = async function () {

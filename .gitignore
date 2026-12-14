@@ -1,0 +1,39 @@
+# Dependencies and generated build outputs
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+cap-build/
+desktop/app/
+desktop/dist/
+coverage/
+*.log
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+camtech-license-private.pem
+admin-tools/keys/
+**/admin-tools/keys/
+**/*private*.pem
+**/*secret*
+
+# Local databases and user data
+*.sqlite
+*.sqlite3
+*.db
+*.backup
+*.bak
+
+# OS/editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -979,42 +979,55 @@ window.sendTicketWhatsApp = function (id) {
   sendWhatsAppMessage(t.customerPhone, msg);
 };
 
-window.openNewTicketModal = function () {
+window.openNewTicketModal = function (serialNumber = '') {
   const db = APP.db;
+  const sn = String(serialNumber || '').trim();
+  const serialRecord = sn ? (db.serialRegistry || []).find(s => String(s.serial || '').trim().toLowerCase() === sn.toLowerCase()) : null;
+  const suggestedDevice = serialRecord ? [serialRecord.deviceType, serialRecord.itemName].filter(Boolean).join(' — ') : '';
   openModal('استلام جهاز صيانة / فتح بلاغ دعم فني', `
     <div class="grid grid-2 gap-3">
-      <div><label class="field-label">العميل</label><select id="nt-cust">${(db.customers || []).map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select></div>
-      <div><label class="field-label">نوع الجهاز / الموقع</label><input id="nt-dev" type="text" placeholder="مثال: لابتوب Dell أو DVR 8 قنوات"></div>
-      <div><label class="field-label">السيريال نمبر (اختياري — يفحص الضمان)</label><input id="nt-sn" type="text" onblur="checkSerialWarrantyHint(this.value)"></div>
+      <div><label class="field-label">العميل</label><select id="nt-cust">${(db.customers || []).map(c => `<option value="${esc(c.id)}" ${serialRecord && serialRecord.customerId === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>
+      <div><label class="field-label">نوع الجهاز / الموقع</label><input id="nt-dev" type="text" value="${esc(suggestedDevice)}" placeholder="مثال: كاميرا Hikvision أو DVR 8 قنوات"></div>
+      <div><label class="field-label">السيريال نمبر (اختياري — يفحص الضمان)</label><input id="nt-sn" type="text" dir="ltr" value="${esc(sn)}" oninput="checkSerialWarrantyHint(this.value)" onblur="checkSerialWarrantyHint(this.value)"></div>
       <div><label class="field-label">الفني المختص</label><select id="nt-tech">${(db.technicians || []).map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}</select></div>
     </div>
     <div id="nt-war-hint" class="text-xs mt-1"></div>
     <div class="mt-2"><label class="field-label">المرفقات (شاحن، شنطة، هارد...)</label><input id="nt-acc" type="text" placeholder="مثال: بالشاحن الأصلي بدون شنطة"></div>
     <div class="mt-2"><label class="field-label">وصف العطل</label><textarea id="nt-prob" rows="2"></textarea></div>
   `, `<button class="btn btn-primary" onclick="saveNewTicket()">حفظ التذكرة</button>`);
+  if (sn) checkSerialWarrantyHint(sn);
 };
 
 window.checkSerialWarrantyHint = function (sn) {
   const hint = document.getElementById('nt-war-hint');
   if (!hint) return;
-  const hit = (APP.db.serialRegistry || []).find(s => !s.returned && s.serial.toLowerCase() === String(sn).trim().toLowerCase());
-  if (hit) {
-    const valid = hit.warrantyEnd !== 'بدون ضمان' && hit.warrantyEnd >= todayYmd();
-    hint.innerHTML = valid
-      ? `<span class="text-green font-bold">الجهاز مسجل بالفاتورة ${esc(hit.invoiceNo)} والضمان ساري حتى ${esc(hit.warrantyEnd)}</span>`
-      : `<span class="text-amber font-bold">الجهاز مسجل بالفاتورة ${esc(hit.invoiceNo)} والضمان منتهي (${esc(hit.warrantyEnd)})</span>`;
-  } else hint.innerHTML = '';
+  const key = String(sn || '').trim().toLowerCase();
+  const hit = key ? (APP.db.serialRegistry || []).find(s => !s.returned && String(s.serial || '').trim().toLowerCase() === key) : null;
+  if (!hit) { hint.innerHTML = ''; return; }
+  if (hit.status === 'in_stock') {
+    hint.innerHTML = `<span class="text-green font-bold">الجهاز مسجل بالمخزن — ${esc(hit.itemName || hit.deviceType || '')}. يبدأ الضمان عند البيع.</span>`;
+    return;
+  }
+  if (!hit.warrantyEnd || hit.warrantyEnd === 'بدون ضمان') {
+    hint.innerHTML = `<span class="text-amber font-bold">الجهاز مسجل بالسيريال ${esc(hit.serial)}، لكن لا يوجد تاريخ ضمان مسجل.</span>`;
+    return;
+  }
+  const valid = hit.warrantyEnd >= todayYmd();
+  hint.innerHTML = valid
+    ? `<span class="text-green font-bold">الجهاز مسجل بفاتورة البيع ${esc(hit.soldInvoiceNo || hit.invoiceNo || '-')} والضمان ساري حتى ${esc(hit.warrantyEnd)}</span>`
+    : `<span class="text-amber font-bold">الجهاز مسجل بفاتورة البيع ${esc(hit.soldInvoiceNo || hit.invoiceNo || '-')} والضمان منتهي (${esc(hit.warrantyEnd)})</span>`;
 };
 
 window.saveNewTicket = function () {
   const db = APP.db;
-  const dev = document.getElementById('nt-dev').value.trim();
-  if (!dev) return showToast('أدخل نوع الجهاز', 'error');
+  const sn = document.getElementById('nt-sn').value.trim();
+  const hit = sn ? (db.serialRegistry || []).find(s => !s.returned && String(s.serial || '').trim().toLowerCase() === sn.toLowerCase()) : null;
+  const devInput = document.getElementById('nt-dev').value.trim();
+  const dev = devInput || (hit ? [hit.deviceType, hit.itemName].filter(Boolean).join(' — ') : '');
+  if (!dev) return showToast('أدخل نوع الجهاز أو سيريال مسجلاً بالمخزن', 'error');
   const cust = (db.customers || []).find(c => c.id === document.getElementById('nt-cust').value) || (db.customers || [])[0] || { id: 'CUST-00', name: 'عميل نقدي', phone: '' };
   const tech = db.technicians.find(t => t.id === document.getElementById('nt-tech').value) || { id: '', name: '-' };
-  const sn = document.getElementById('nt-sn').value.trim();
-  const hit = (db.serialRegistry || []).find(s => !s.returned && s.serial.toLowerCase() === sn.toLowerCase());
-  const underWarranty = Boolean(hit && hit.warrantyEnd !== 'بدون ضمان' && hit.warrantyEnd >= todayYmd());
+  const underWarranty = Boolean(hit && hit.status !== 'in_stock' && hit.warrantyEnd && hit.warrantyEnd !== 'بدون ضمان' && hit.warrantyEnd >= todayYmd());
 
   db.maintenanceTickets.unshift({
     id: uid('MNT'),
