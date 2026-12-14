@@ -867,6 +867,7 @@ APP.views.invoices = function (el) {
       <div class="tabs-bar">
         <button class="tab-btn ${tab === 'list' ? 'active' : ''}" onclick="APP._invTab='list'; refreshCurrentView()">${icon('invoices', 15)} سجل الفواتير (${db.invoices.length})</button>
         <button class="tab-btn ${tab === 'serials' ? 'active' : ''}" onclick="APP._invTab='serials'; refreshCurrentView()">${icon('tag', 15)} تتبع السيريال والضمان (${db.serialRegistry.length})</button>
+        <button class="tab-btn ${tab === 'lookup' ? 'active' : ''}" onclick="APP._invTab='lookup'; refreshCurrentView()">${icon('search', 15)} بحث وتتبع جهاز</button>
       </div>
       <div class="flex gap-2" style="min-width:min(260px,100%);flex:1;max-width:360px;">
         <input id="inv-search-input" type="text" value="${esc(APP._invQuery || '')}" placeholder="بحث برقم الفاتورة / العميل / السيريال..." oninput="APP._invQuery=this.value; renderInvoicesTableOnly()">
@@ -886,7 +887,22 @@ window.renderInvoicesTableOnly = function () {
   const q = (APP._invQuery || '').trim().toLowerCase();
   const db = APP.db;
 
-  if (tab === 'list') {
+  if (tab === 'lookup') {
+    wrap.innerHTML = `
+      <div class="max-w-2xl mx-auto flex flex-col gap-3">
+        <div>
+          <label class="field-label">امسح أو اكتب الرقم التسلسلي (Serial Number)</label>
+          <div class="flex gap-2">
+            <input id="serial-lookup-input" type="text" dir="ltr" style="text-align:left;flex:1;" value="${esc(APP._serialLookupQuery || '')}" placeholder="Scan or enter serial number..." oninput="APP._serialLookupQuery=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();lookupSerialRecord()}">
+            <button class="btn btn-primary" onclick="lookupSerialRecord()">${icon('search',14)} بحث</button>
+          </div>
+          <div class="text-xs text-muted mt-1">يتم البحث محليًا في السيريالات المسجلة على هذا الجهاز.</div>
+        </div>
+        <div id="serial-lookup-result"></div>
+      </div>
+    `;
+    if (APP._serialLookupQuery) lookupSerialRecord();
+  } else if (tab === 'list') {
     const filteredInv = (db.invoices || []).filter(inv =>
       !q || (inv.number + ' ' + inv.customerName + ' ' + (inv.customerPhone || '')).toLowerCase().includes(q)
     );
@@ -949,6 +965,67 @@ window.renderInvoicesTableOnly = function () {
       </table>
     `;
   }
+};
+
+window.lookupSerialRecord = function () {
+  const input = document.getElementById('serial-lookup-input');
+  const query = String(input ? input.value : APP._serialLookupQuery || '').trim();
+  APP._serialLookupQuery = query;
+  const result = document.getElementById('serial-lookup-result');
+  if (!result) return;
+  if (!query) {
+    result.innerHTML = '<div class="text-muted text-center p-4">امسح السيريال أو اكتبه لعرض بيانات الجهاز.</div>';
+    return;
+  }
+  const key = query.toLowerCase();
+  const matches = (APP.db.serialRegistry || []).filter(x => String(x.serial || '').trim().toLowerCase() === key);
+  if (!matches.length) {
+    result.innerHTML = '<div class="card card-pad"><div class="font-bold text-amber">السيريال غير مسجل في قاعدة البيانات المحلية</div><div class="text-xs text-muted mt-1">يمكنك مراجعة فاتورة الشراء أو تسجيل الجهاز عند استلامه.</div></div>';
+    return;
+  }
+  const s = matches[0];
+  const inStock = s.status === 'in_stock';
+  const returned = Boolean(s.returned || s.status === 'returned' || s.warrantyEnd === 'مرتجع');
+  const sold = s.status === 'sold' || Boolean(s.invoiceNo || s.soldInvoiceNo);
+  const warrantyKnown = Boolean(s.warrantyEnd);
+  const warrantyValid = sold && !returned && warrantyKnown && s.warrantyEnd !== 'بدون ضمان' && s.warrantyEnd >= todayYmd();
+  const state = returned ? '<span class="badge badge-red">مرتجع</span>' : (inStock ? '<span class="badge badge-green">بالمخزن</span>' : (sold ? '<span class="badge badge-blue">مباع</span>' : '<span class="badge badge-slate">غير محدد</span>'));
+  const warranty = inStock ? '<span class="badge badge-slate">يبدأ عند البيع</span>' : (returned ? '<span class="badge badge-red">مرتجع</span>' : (s.warrantyEnd === 'بدون ضمان' ? '<span class="badge badge-slate">بدون ضمان</span>' : (!warrantyKnown ? '<span class="badge badge-slate">غير مسجل</span>' : (warrantyValid ? '<span class="badge badge-green">ساري</span>' : '<span class="badge badge-red">منتهي</span>'))));
+  const rows = [
+    ['الشركة المصنعة', s.manufacturer || s.brand || '-'],
+    ['الموديل', s.model || '-'],
+    ['نوع الجهاز', s.deviceType || '-'],
+    ['الصنف', s.itemName || '-'],
+    ['حالة الجهاز', state],
+    ['فاتورة الشراء', s.purchaseInvoiceNo || '-'],
+    ['تاريخ الشراء', s.purchaseDate || '-'],
+    ['المورد', s.supplierName || '-'],
+    ['تكلفة الشراء', s.purchaseCost != null ? fmtMoney(s.purchaseCost) : '-'],
+    ['مكان التخزين', s.stockLocation || 'غير محدد'],
+    ['فاتورة البيع', s.soldInvoiceNo || s.invoiceNo || '-'],
+    ['العميل', s.customerName || '-'],
+    ['تاريخ البيع', s.soldDate || '-'],
+    ['بداية الضمان', s.warrantyStart || 'عند البيع / غير مسجل'],
+    ['نهاية الضمان', s.warrantyEnd || '-'],
+    ['حالة الضمان', warranty]
+  ];
+  result.innerHTML = `
+    <div class="card card-pad">
+      <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
+        <div><div class="text-xs text-muted">نتيجة البحث عن السيريال</div><div class="font-black text-accent" dir="ltr">${esc(s.serial)}</div></div>
+        ${state}
+      </div>
+      <div class="grid grid-2 gap-3">
+        ${rows.map(([label,value]) => `
+          <div style="padding:9px;border:1px solid var(--border-soft);border-radius:10px;min-width:0;">
+            <div class="text-xs text-muted mb-1">${label}</div>
+            <div class="font-bold text-sm break-words">${value === state || value === warranty ? value : esc(String(value))}</div>
+          </div>
+        `).join('')}
+      </div>
+      <div class="text-xs text-muted mt-3">مصدر البيانات: سجل المخزون المحلي. حالة الضمان محسوبة من التاريخ المسجل وليست تحققًا رسميًا من الشركة المصنعة.</div>
+    </div>
+  `;
 };
 
 window.sendInvoiceWhatsApp = function (id) {
