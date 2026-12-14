@@ -848,10 +848,22 @@ async function migrateLegacyPinsAndRequireAdminSetup() {
   }
 }
 
+const TRUSTED_LOGIN_KEY = 'camtech_trusted_login_v1';
+
+function hasTrustedLoginForUser(user) {
+  if (!user || !user.id) return false;
+  try {
+    const saved = JSON.parse(localStorage.getItem(TRUSTED_LOGIN_KEY) || 'null');
+    return Boolean(saved && saved.userId === user.id && saved.deviceId === getDeviceId());
+  } catch (_) {
+    return false;
+  }
+}
+
 async function requireStartupAuthentication() {
   const users = APP.db.users || [];
   const active = users.find(u => u.id === (APP.db.settings || {}).activeUserId) || users[0];
-  if (!active) return;
+  if (!active || hasTrustedLoginForUser(active)) return;
   await new Promise(resolve => {
     window._startupAuthResolve = resolve;
     if (active.pinHash) openPinModal(active);
@@ -863,6 +875,7 @@ async function requireStartupAuthentication() {
 }
 
 function switchUser(userId) {
+  try { localStorage.removeItem(TRUSTED_LOGIN_KEY); } catch (_) {}
   const u = (APP.db.users || []).find(x => x.id === userId);
   if (!u) return;
   if (!u.pinHash && !u.pin) { window._pinTargetUser = u; openSetPinModal(u, false); return; }
@@ -912,6 +925,13 @@ window.pressPinKey = function (k) {
 
 function completeUserSwitch(u) {
   APP.db.settings.activeUserId = u.id;
+  try {
+    localStorage.setItem(TRUSTED_LOGIN_KEY, JSON.stringify({
+      userId: u.id,
+      deviceId: getDeviceId(),
+      trustedAt: new Date().toISOString()
+    }));
+  } catch (_) {}
   saveDb();
   updateHeaderMeta();
   renderSidebar();
