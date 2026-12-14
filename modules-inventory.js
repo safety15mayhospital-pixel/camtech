@@ -152,7 +152,7 @@ window.openItemModal = function (itemId = null) {
       <div><label class="field-label">مدة الضمان (بالشهور)</label><input id="im-war" type="number" value="${it ? num(it.warrantyMonths) : 12}"></div>
       <div class="flex items-center gap-2 mt-4">
         <input id="im-serial" type="checkbox" ${!it || it.trackSerial ? 'checked' : ''}>
-        <label for="im-serial" class="text-sm font-bold">تتبع السيريال نمبر عند البيع</label>
+        <label for="im-serial" class="text-sm font-bold">تتبع السيريال عند الشراء والبيع</label>
       </div>
     </div>
     <div class="mt-2"><label class="field-label">ملاحظات</label><input id="im-notes" type="text" value="${esc(it ? it.notes : '')}"></div>
@@ -374,6 +374,10 @@ window.addDraftPurchaseItem = function () {
     trackSerial: Boolean(item.trackSerial), qty, buyPrice: cost, serials: []
   });
   renderDraftPurchaseItems();
+  if (item.trackSerial) {
+    const serialBox = document.getElementById('pur-serials-' + (APP._draftPurItems.length - 1));
+    if (serialBox) serialBox.focus();
+  }
   const tot = APP._draftPurItems.reduce((s, r) => s + r.qty * r.buyPrice, 0);
   document.getElementById('pur-total-lbl').textContent = fmtMoney(tot);
   document.getElementById('pur-paid').value = tot;
