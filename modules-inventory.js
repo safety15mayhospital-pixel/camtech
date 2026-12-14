@@ -140,6 +140,9 @@ window.openItemModal = function (itemId = null) {
       <div><label class="field-label">كود / باركود الصنف</label><input id="im-code" type="text" value="${esc(it ? it.code : 'ITM-' + (db.items.length + 101))}"></div>
       <div><label class="field-label">القسم</label><select id="im-cat">${(db.categories || []).map(c => `<option ${it && it.category === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
       <div style="grid-column:1/-1;"><label class="field-label">اسم الصنف والمواصفات</label><input id="im-name" type="text" value="${esc(it ? it.name : '')}"></div>
+      <div><label class="field-label">الشركة المصنعة / العلامة</label><input id="im-brand" type="text" value="${esc(it ? (it.manufacturer || it.brand || '') : '')}" placeholder="Hikvision / HiLook / Dahua"></div>
+      <div><label class="field-label">الموديل / رقم الطراز</label><input id="im-model" type="text" value="${esc(it ? (it.model || '') : '')}" placeholder="Model"></div>
+      <div><label class="field-label">نوع الجهاز</label><input id="im-device-type" type="text" value="${esc(it ? (it.deviceType || '') : '')}" placeholder="كاميرا / DVR / NVR / إنتركم"></div>
       <div><label class="field-label">الوحدة</label><input id="im-unit" type="text" value="${esc(it ? it.unit : 'قطعة')}"></div>
       <div><label class="field-label">الرصيد الحالي</label><input id="im-stock" type="number" value="${it ? num(it.stock) : 0}"></div>
       <div><label class="field-label">سعر الشراء</label><input id="im-buy" type="number" value="${it ? num(it.buyPrice) : 0}"></div>
@@ -162,6 +165,10 @@ window.saveItem = function (itemId) {
   const payload = {
     code: document.getElementById('im-code').value.trim() || uid('ITM'),
     name,
+    manufacturer: document.getElementById('im-brand').value.trim(),
+    brand: document.getElementById('im-brand').value.trim(),
+    model: document.getElementById('im-model').value.trim(),
+    deviceType: document.getElementById('im-device-type').value.trim(),
     category: document.getElementById('im-cat').value,
     unit: document.getElementById('im-unit').value.trim() || 'قطعة',
     stock: num(document.getElementById('im-stock').value),
@@ -360,11 +367,48 @@ window.addDraftPurchaseItem = function () {
   if (!item) return;
   const rawCost = document.getElementById('pur-cost').value;
   const cost = rawCost === '' ? num(item.buyPrice) : Math.max(0, num(rawCost));
-  APP._draftPurItems.push({ itemId: item.id, name: item.name, qty, buyPrice: cost });
+  APP._draftPurItems.push({
+    itemId: item.id, name: item.name,
+    manufacturer: item.manufacturer || item.brand || '',
+    model: item.model || '', deviceType: item.deviceType || '',
+    trackSerial: Boolean(item.trackSerial), qty, buyPrice: cost, serials: []
+  });
+  renderDraftPurchaseItems();
   const tot = APP._draftPurItems.reduce((s, r) => s + r.qty * r.buyPrice, 0);
-  document.getElementById('pur-items-list').innerHTML = APP._draftPurItems.map(r => `<div>• ${esc(r.name)} × ${r.qty} @ ${fmtMoney(r.buyPrice)} = <strong>${fmtMoney(r.qty * r.buyPrice)}</strong></div>`).join('');
   document.getElementById('pur-total-lbl').textContent = fmtMoney(tot);
   document.getElementById('pur-paid').value = tot;
+};
+
+window.updateDraftPurchaseSerials = function (idx, value) {
+  const row = APP._draftPurItems && APP._draftPurItems[idx];
+  if (!row || !row.trackSerial) return;
+  row.serials = String(value || '').split(/\\r?\\n/).map(x => x.trim()).filter(Boolean);
+  const count = document.getElementById('pur-serial-count-' + idx);
+  if (count) {
+    const ok = row.serials.length === num(row.qty);
+    count.textContent = row.serials.length + ' / ' + row.qty + ' سيريال';
+    count.className = 'text-xs ' + (ok ? 'text-green' : 'text-amber');
+  }
+};
+
+window.renderDraftPurchaseItems = function () {
+  const list = document.getElementById('pur-items-list');
+  if (!list) return;
+  list.innerHTML = (APP._draftPurItems || []).map((r, idx) => `
+    <div class="py-2" style="border-bottom:1px solid var(--border-soft);">
+      <div class="flex flex-wrap justify-between gap-2">
+        <strong>${esc(r.name)}</strong>
+        <span>${r.qty} × ${fmtMoney(r.buyPrice)} = <strong>${fmtMoney(r.qty * r.buyPrice)}</strong></span>
+      </div>
+      ${r.manufacturer || r.model ? `<div class="text-xs text-muted">${esc([r.manufacturer, r.model].filter(Boolean).join(' • '))}</div>` : ''}
+      ${r.trackSerial ? `
+        <label class="field-label mt-2">السيريالات — امسح كل جهاز في سطر مستقل (المطلوب ${r.qty})</label>
+        <textarea rows="3" id="pur-serials-${idx}" style="width:100%;direction:ltr;text-align:left;" placeholder="امسح السيريال ثم Enter لكل قطعة..." oninput="updateDraftPurchaseSerials(${idx}, this.value)">${esc((r.serials || []).join('\\n'))}</textarea>
+        <div id="pur-serial-count-${idx}" class="text-xs ${(r.serials || []).length === num(r.qty) ? 'text-green' : 'text-amber'}">${(r.serials || []).length} / ${r.qty} سيريال</div>
+      ` : '<div class="text-xs text-muted">هذا الصنف لا يتطلب تتبع السيريال.</div>'}
+    </div>
+  `).join('');
+};
 };
 
 window.saveNewPurchase = function () {
@@ -377,7 +421,25 @@ window.saveNewPurchase = function () {
   const total = APP._draftPurItems.reduce((s, r) => s + r.qty * r.buyPrice, 0);
   const paid = Math.min(total, Math.max(0, num(document.getElementById('pur-paid').value)));
   const remaining = Math.max(0, total - paid);
+  const serialSet = new Set();
+  const normalizedSerials = [];
+  for (const row of APP._draftPurItems) {
+    if (!row.trackSerial) continue;
+    const serials = (row.serials || []).map(x => String(x || '').trim()).filter(Boolean);
+    if (serials.length !== num(row.qty)) return showToast(`الصنف "${row.name}" يحتاج ${row.qty} سيريال بالضبط، والمدخل ${serials.length}`, 'error');
+    for (const serial of serials) {
+      const key = serial.toLowerCase();
+      if (serialSet.has(key) || (db.serialRegistry || []).some(x => String(x.serial || '').trim().toLowerCase() === key)) {
+        return showToast('السيريال ' + serial + ' مسجل من قبل ولا يمكن توريده مرة أخرى.', 'error');
+      }
+      serialSet.add(key);
+      normalizedSerials.push({ serial, item: row });
+    }
+  }
 
+  const purchaseId = uid('PUR');
+  const purchaseDate = todayYmd();
+  db.serialRegistry = Array.isArray(db.serialRegistry) ? db.serialRegistry : [];
   for (const r of APP._draftPurItems) {
     const it = db.items.find(x => x.id === r.itemId);
     if (it) {
@@ -385,21 +447,28 @@ window.saveNewPurchase = function () {
       it.buyPrice = num(r.buyPrice);
     }
   }
+  for (const entry of normalizedSerials) {
+    const row = entry.item;
+    db.serialRegistry.push({
+      serial: entry.serial, itemId: row.itemId, itemName: row.name,
+      manufacturer: row.manufacturer || '', brand: row.manufacturer || '',
+      model: row.model || '', deviceType: row.deviceType || '',
+      status: 'in_stock', purchaseInvoiceId: purchaseId, purchaseInvoiceNo: numStr,
+      supplierId: sup.id, supplierName: sup.name, purchaseDate,
+      purchaseCost: num(row.buyPrice),
+      warrantyMonths: num((db.items.find(x => x.id === row.itemId) || {}).warrantyMonths),
+      warrantyStart: '', warrantyEnd: '', stockLocation: '',
+      createdAt: new Date().toISOString()
+    });
+  }
   if (remaining > 0) sup.balance = num(sup.balance) + remaining;
   if (paid > 0) recordTreasuryTx('out', accId, paid, 'مشتريات بضاعة', numStr, `شراء من ${sup.name}`);
 
   db.purchases.unshift({
-    id: uid('PUR'),
-    number: numStr,
-    date: todayYmd(),
-    supplierId: sup.id,
-    supplierName: sup.name,
-    items: APP._draftPurItems,
-    total,
-    paid,
-    remaining,
-    accountId: accId,
-    notes: ''
+    id: purchaseId, number: numStr, date: purchaseDate,
+    supplierId: sup.id, supplierName: sup.name,
+    items: APP._draftPurItems.map(row => ({ ...row, serials: (row.serials || []).slice() })),
+    total, paid, remaining, accountId: accId, notes: ''
   });
   saveDb();
   closeModal();
