@@ -5,6 +5,8 @@ window.APP = {
   currentView: 'dashboard',
   openTabs: [],
   activeTabId: null,
+  nextWorkspaceTabId: 1,
+  workspaceTabStates: {},
   serverOnline: false,
   saveTimer: null,
   views: {},
@@ -519,35 +521,166 @@ function renderSidebar() {
 }
 
 function getWorkspaceTab(viewId) {
-  return APP.openTabs.find(tab => tab.id === viewId) || null;
+  return APP.openTabs.find(tab => !tab.recordType && (tab.view || tab.id) === viewId) || null;
+}
+
+function getWorkspaceTabById(tabId) {
+  return APP.openTabs.find(tab => tab.id === tabId) || null;
+}
+
+function cloneWorkspaceValue(value) {
+  return JSON.parse(JSON.stringify(value == null ? null : value));
+}
+
+function createWorkspaceTabState(viewId) {
+  if (viewId === 'pos') {
+    return {
+      posCart: [],
+      posState: {
+        customerId: 'CUST-00', paymentMethod: 'نقدي', accountId: 'ACC-CASH',
+        discount: 0, taxRate: 0, paid: '', notes: '', search: '',
+        category: 'الكل', priceTier: 'sell'
+      }
+    };
+  }
+  if (viewId === 'invoices') return { invTab: 'list', invQuery: '', serialLookupQuery: '' };
+  if (viewId === 'customers') return { custTab: 'customers' };
+  return {};
+}
+
+function captureWorkspaceTabState(tab) {
+  if (!tab || tab.recordType) return;
+  const state = APP.workspaceTabStates[tab.id] || (APP.workspaceTabStates[tab.id] = createWorkspaceTabState(tab.view || tab.id));
+  const view = tab.view || tab.id;
+  if (view === 'pos') {
+    state.posCart = cloneWorkspaceValue(APP.posCart);
+    state.posState = cloneWorkspaceValue(APP.posState);
+  } else if (view === 'invoices') {
+    state.invTab = APP._invTab || 'list';
+    state.invQuery = APP._invQuery || '';
+    state.serialLookupQuery = APP._serialLookupQuery || '';
+  } else if (view === 'customers') {
+    state.custTab = APP._custTab || 'customers';
+  }
+}
+
+function restoreWorkspaceTabState(tab) {
+  if (!tab || tab.recordType) return;
+  const view = tab.view || tab.id;
+  const state = APP.workspaceTabStates[tab.id] || (APP.workspaceTabStates[tab.id] = createWorkspaceTabState(view));
+  if (view === 'pos') {
+    APP.posCart = cloneWorkspaceValue(state.posCart || []);
+    APP.posState = { ...createWorkspaceTabState('pos').posState, ...(state.posState || {}) };
+  } else if (view === 'invoices') {
+    APP._invTab = state.invTab || 'list';
+    APP._invQuery = state.invQuery || '';
+    APP._serialLookupQuery = state.serialLookupQuery || '';
+  } else if (view === 'customers') {
+    APP._custTab = state.custTab || 'customers';
+  }
 }
 
 function renderWorkspaceTabs() {
   const bar = document.getElementById('workspace-tabs');
   if (!bar) return;
-  const tabs = APP.openTabs.filter(tab => canAccess(tab.id));
+  const tabs = APP.openTabs.filter(tab => canAccess(tab.view || tab.id));
   bar.innerHTML = tabs.map(tab => {
     const active = tab.id === APP.activeTabId;
+    const view = tab.view || tab.id;
+    const canDuplicate = !tab.recordType && ['pos', 'invoices', 'customers'].includes(view);
     return `<div class="workspace-tab ${active ? 'active' : ''}" role="presentation">
       <button class="workspace-tab-select" role="tab" aria-selected="${active}" onclick="activateWorkspaceTab('${tab.id}')">${esc(tab.title)}</button>
+      ${canDuplicate ? `<button class="workspace-tab-duplicate" onclick="duplicateWorkspaceTab('${tab.id}')" aria-label="فتح نسخة مستقلة من ${esc(tab.title)}" title="فتح نسخة مستقلة">⧉</button>` : ''}
       <button class="workspace-tab-close" onclick="closeWorkspaceTab('${tab.id}')" aria-label="إغلاق ${esc(tab.title)}" title="إغلاق التبويب">×</button>
     </div>`;
   }).join('') + `<button class="workspace-tab-add" onclick="openWorkspaceTabPicker()" title="فتح شاشة جديدة" aria-label="فتح شاشة جديدة">+</button>`;
 }
 
-function activateWorkspaceTab(viewId) {
-  const tab = getWorkspaceTab(viewId);
-  if (!tab || !canAccess(viewId)) return;
-  APP.activeTabId = viewId;
+function activateWorkspaceTab(tabId) {
+  const tab = getWorkspaceTabById(tabId);
+  const viewId = tab && (tab.view || tab.id);
+  if (!tab || !VIEW_META[viewId] || !canAccess(viewId)) return;
+  const previous = getWorkspaceTabById(APP.activeTabId);
+  if (previous && previous.id !== tab.id) {
+    captureWorkspaceTabState(previous);
+    const previousView = previous.view || previous.id;
+    const duplicateView = APP.openTabs.some(item => item.id !== previous.id && (item.view || item.id) === previousView);
+    if (duplicateView) {
+      const previousPanel = document.getElementById('workspace-panel-' + previous.id);
+      if (previousPanel) {
+        previousPanel.innerHTML = '';
+        previousPanel.dataset.needsRender = 'true';
+      }
+    }
+  }
+  restoreWorkspaceTabState(tab);
+  APP.activeTabId = tab.id;
   APP.currentView = viewId;
   document.querySelectorAll('.workspace-panel').forEach(panel => {
-    panel.hidden = panel.dataset.view !== viewId;
+    panel.hidden = panel.dataset.tabId !== tab.id;
   });
+  const panel = document.getElementById('workspace-panel-' + tab.id);
+  if (panel && (panel.dataset.needsRender === 'true' || !panel.childElementCount)) {
+    renderWorkspaceTabContent(tab, panel);
+    delete panel.dataset.needsRender;
+  }
   const [title, sub] = VIEW_META[viewId];
-  document.getElementById('page-title').textContent = title;
+  document.getElementById('page-title').textContent = tab.title || title;
   document.getElementById('page-subtitle').textContent = sub;
   renderWorkspaceTabs();
   renderSidebar();
+}
+
+function duplicateWorkspaceTab(tabId) {
+  const source = getWorkspaceTabById(tabId);
+  if (!source) return;
+  navigateTo(source.view || source.id, true);
+}
+
+function renderWorkspaceTabContent(tab, panel) {
+  if (!tab || !panel) return;
+  if (tab.recordType === 'invoice' && typeof window.renderInvoiceWorkspace === 'function') {
+    window.renderInvoiceWorkspace(panel, tab.recordId);
+    return;
+  }
+  if (tab.recordType === 'customer' && typeof window.renderCustomerWorkspace === 'function') {
+    window.renderCustomerWorkspace(panel, tab.recordId);
+    return;
+  }
+  const renderer = APP.views[tab.view || tab.id];
+  if (typeof renderer === 'function') renderer(panel);
+  else panel.innerHTML = '<div class="card card-pad">جاري تحميل القسم...</div>';
+}
+
+function openRecordWorkspaceTab(recordType, recordId) {
+  const config = recordType === 'invoice'
+    ? { view: 'invoices', collection: APP.db.invoices || [], title: item => 'فاتورة ' + item.number }
+    : recordType === 'customer'
+      ? { view: 'customers', collection: APP.db.customers || [], title: item => 'العميل: ' + item.name }
+      : null;
+  if (!config || !canAccess(config.view)) return;
+  const record = config.collection.find(item => item.id === recordId);
+  if (!record) return showToast('السجل المطلوب غير موجود', 'error');
+  const id = recordType + '-record-' + APP.nextWorkspaceTabId++;
+  const tab = { id, view: config.view, title: config.title(record), recordType, recordId };
+  APP.openTabs.push(tab);
+  const panel = document.createElement('section');
+  panel.id = 'workspace-panel-' + id;
+  panel.className = 'workspace-panel';
+  panel.dataset.view = config.view;
+  panel.dataset.tabId = id;
+  panel.hidden = true;
+  document.getElementById('app-content').appendChild(panel);
+  activateWorkspaceTab(id);
+  toggleSidebar(false);
+}
+
+function openInvoiceWorkspace(invoiceId) {
+  openRecordWorkspaceTab('invoice', invoiceId);
+}
+
+function openCustomerWorkspace(customerId) {
+  openRecordWorkspaceTab('customer', customerId);
 }
 
 function openWorkspaceTabPicker() {
@@ -556,12 +689,13 @@ function openWorkspaceTabPicker() {
   openModal('فتح شاشة جديدة', `<div class="workspace-picker-grid">${choices}</div>`);
 }
 
-function closeWorkspaceTab(viewId) {
-  const index = APP.openTabs.findIndex(tab => tab.id === viewId);
+function closeWorkspaceTab(tabId) {
+  const index = APP.openTabs.findIndex(tab => tab.id === tabId);
   if (index < 0) return;
-  const wasActive = APP.activeTabId === viewId;
-  const panel = document.getElementById('workspace-panel-' + viewId);
+  const wasActive = APP.activeTabId === tabId;
+  const panel = document.getElementById('workspace-panel-' + tabId);
   if (panel) panel.remove();
+  delete APP.workspaceTabStates[tabId];
   APP.openTabs.splice(index, 1);
   if (!APP.openTabs.length) {
     APP.activeTabId = null;
@@ -576,37 +710,50 @@ function closeWorkspaceTab(viewId) {
   }
 }
 
-function navigateTo(viewId) {
+function navigateTo(viewId, forceNew = false) {
   if (!VIEW_META[viewId]) viewId = 'dashboard';
   if (!canAccess(viewId)) {
     showToast('ليس لديك صلاحية للوصول إلى هذا القسم', 'error');
     return;
   }
-  let tab = getWorkspaceTab(viewId);
+  let tab = forceNew ? null : getWorkspaceTab(viewId);
   if (!tab) {
-    tab = { id: viewId, title: VIEW_META[viewId][0] };
+    const duplicateIndex = APP.openTabs.filter(item => !item.recordType && (item.view || item.id) === viewId).length + 1;
+    const instanceNumber = APP.nextWorkspaceTabId++;
+    const id = duplicateIndex === 1 ? viewId : viewId + '-' + instanceNumber;
+    const title = duplicateIndex === 1 ? VIEW_META[viewId][0] : VIEW_META[viewId][0] + ' (' + instanceNumber + ')';
+    tab = { id, view: viewId, title };
     APP.openTabs.push(tab);
+    APP.workspaceTabStates[id] = createWorkspaceTabState(viewId);
     const container = document.getElementById('app-content');
     const panel = document.createElement('section');
-    panel.id = 'workspace-panel-' + viewId;
+    panel.id = 'workspace-panel-' + id;
     panel.className = 'workspace-panel';
     panel.dataset.view = viewId;
+    panel.dataset.tabId = id;
     panel.hidden = true;
     container.appendChild(panel);
-    const renderer = APP.views[viewId];
-    if (typeof renderer === 'function') renderer(panel);
-    else panel.innerHTML = '<div class="card card-pad">جاري تحميل القسم...</div>';
+    if (!APP.openTabs.some(item => item.id !== id && (item.view || item.id) === viewId)) {
+      const renderer = APP.views[viewId];
+      if (typeof renderer === 'function') renderer(panel);
+      else panel.innerHTML = '<div class="card card-pad">جاري تحميل القسم...</div>';
+    } else {
+      panel.dataset.needsRender = 'true';
+    }
   }
-  activateWorkspaceTab(viewId);
+  activateWorkspaceTab(tab.id);
   toggleSidebar(false);
 }
 
 function refreshCurrentView() {
   renderSidebar();
   updateHeaderMeta();
-  const panel = document.getElementById('workspace-panel-' + APP.currentView);
-  const renderer = APP.views[APP.currentView];
-  if (panel && renderer) renderer(panel);
+  const activeTab = getWorkspaceTabById(APP.activeTabId);
+  const panel = activeTab ? document.getElementById('workspace-panel-' + activeTab.id) : null;
+  if (panel) {
+    renderWorkspaceTabContent(activeTab, panel);
+    delete panel.dataset.needsRender;
+  }
 }
 
 function handleGlobalSearch(q) {

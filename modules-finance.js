@@ -36,6 +36,7 @@ APP.views.customers = function (el) {
                   <td>
                     <div class="flex gap-1">
                       ${num(c.balance) > 0 ? `<button class="btn btn-success btn-sm" onclick="collectCustomerDebtModal('${esc(c.id)}')">${icon('dollar', 13)} تحصيل</button>` : ''}
+                      <button class="btn btn-primary btn-sm" onclick="openCustomerWorkspace('${esc(c.id)}')">فتح</button>
                       <button class="btn btn-ghost btn-sm" onclick="printCustomerStatement('${esc(c.id)}')">${icon('printer', 13)} كشف حساب</button>
                       ${c.id !== 'CUST-00' ? `<button class="btn btn-ghost btn-sm" onclick="openCustomerModal('${esc(c.id)}')">${icon('edit', 13)}</button>` : ''}
                     </div>
@@ -74,6 +75,54 @@ APP.views.customers = function (el) {
         }).join('')}
       </div>
     `}
+  `;
+};
+
+window.renderCustomerWorkspace = function (el, customerId) {
+  const customer = (APP.db.customers || []).find(item => item.id === customerId);
+  if (!customer) {
+    el.innerHTML = '<div class="card card-pad text-amber">العميل غير موجود أو تم حذفه.</div>';
+    return;
+  }
+  const invoices = (APP.db.invoices || []).filter(item => item.customerId === customer.id);
+  const projects = (APP.db.projects || []).filter(item => item.customerId === customer.id);
+  el.innerHTML = `
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+      <div><h2 class="font-black text-lg">${esc(customer.name)}</h2><div class="text-xs text-muted">${esc(customer.type || 'عميل')} • ${esc(customer.phone || '')}</div></div>
+      <div class="flex flex-wrap gap-2">
+        <button class="btn btn-ghost btn-sm" onclick="printCustomerStatement('${esc(customer.id)}')">كشف حساب</button>
+        <button class="btn btn-ghost btn-sm" onclick="openCustomerModal('${esc(customer.id)}')">تعديل البيانات</button>
+        ${num(customer.balance) > 0 ? `<button class="btn btn-success btn-sm" onclick="collectCustomerDebtModal('${esc(customer.id)}')">تحصيل مديونية</button>` : ''}
+      </div>
+    </div>
+    <div class="grid grid-3 gap-2 mb-3">
+      <div class="card card-pad"><div class="text-xs text-muted">الرصيد المستحق</div><div class="text-xl font-black ${num(customer.balance) > 0 ? 'text-amber' : 'text-green'}">${fmtMoney(customer.balance)}</div></div>
+      <div class="card card-pad"><div class="text-xs text-muted">عدد الفواتير</div><div class="text-xl font-black">${invoices.length}</div></div>
+      <div class="card card-pad"><div class="text-xs text-muted">عدد المشاريع</div><div class="text-xl font-black">${projects.length}</div></div>
+    </div>
+    <div class="card card-pad mb-3">
+      <h3 class="font-black mb-2">بيانات التواصل</h3>
+      <div class="grid grid-2 gap-2 text-sm">
+        <div>الهاتف: <strong>${esc(customer.phone || '-')}</strong></div>
+        <div>النوع: <strong>${esc(customer.type || '-')}</strong></div>
+        <div class="col-span-2">العنوان: <strong>${esc(customer.address || '-')}</strong></div>
+      </div>
+      ${customer.notes ? `<div class="text-xs text-muted mt-2">ملاحظات: ${esc(customer.notes)}</div>` : ''}
+    </div>
+    <div class="card card-pad mb-3">
+      <h3 class="font-black mb-2">فواتير العميل</h3>
+      <div class="table-wrap"><table class="data-table">
+        <thead><tr><th>رقم الفاتورة</th><th>التاريخ</th><th>الإجمالي</th><th>المدفوع</th><th>المتبقي</th><th></th></tr></thead>
+        <tbody>${invoices.map(inv => `<tr><td>${esc(inv.number)}</td><td>${fmtDate(inv.date)}</td><td>${fmtMoney(inv.total)}</td><td>${fmtMoney(inv.paid)}</td><td>${fmtMoney(inv.remaining)}</td><td><button class="btn btn-primary btn-sm" onclick="openInvoiceWorkspace('${esc(inv.id)}')">فتح الفاتورة</button></td></tr>`).join('') || '<tr><td colspan="6">لا توجد فواتير مسجلة لهذا العميل.</td></tr>'}</tbody>
+      </table></div>
+    </div>
+    <div class="card card-pad">
+      <h3 class="font-black mb-2">مشاريع وتركيبات العميل</h3>
+      <div class="table-wrap"><table class="data-table">
+        <thead><tr><th>الكود</th><th>المشروع</th><th>المرحلة</th><th>قيمة التعاقد</th><th>المدفوع</th><th>المتبقي</th></tr></thead>
+        <tbody>${projects.map(project => `<tr><td>${esc(project.code || '-')}</td><td>${esc(project.title || '-')}</td><td>${esc(project.stage || '-')}</td><td>${fmtMoney(project.contractTotal)}</td><td>${fmtMoney(project.paidAmount)}</td><td>${fmtMoney(num(project.contractTotal) - num(project.paidAmount))}</td></tr>`).join('') || '<tr><td colspan="6">لا توجد مشاريع مسجلة لهذا العميل.</td></tr>'}</tbody>
+      </table></div>
+    </div>
   `;
 };
 

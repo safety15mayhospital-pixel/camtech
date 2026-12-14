@@ -880,6 +880,57 @@ APP.views.invoices = function (el) {
   renderInvoicesTableOnly();
 };
 
+window.renderInvoiceWorkspace = function (el, invoiceId) {
+  const inv = (APP.db.invoices || []).find(item => item.id === invoiceId);
+  if (!inv) {
+    el.innerHTML = '<div class="card card-pad text-amber">الفاتورة غير موجودة أو تم حذفها.</div>';
+    return;
+  }
+  const items = inv.items || [];
+  const serials = (APP.db.serialRegistry || []).filter(item => item.invoiceNo === inv.number);
+  el.innerHTML = `
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+      <div><h2 class="font-black text-lg">فاتورة رقم ${esc(inv.number)}</h2><div class="text-xs text-muted">${fmtDate(inv.date)} • ${esc(inv.customerName || '')}</div></div>
+      <div class="flex flex-wrap gap-2">
+        <button class="btn btn-ghost btn-sm" onclick="printInvoiceById('${esc(inv.id)}', false)">طباعة A4</button>
+        <button class="btn btn-ghost btn-sm" onclick="printInvoiceById('${esc(inv.id)}', true)">طباعة 80mm</button>
+        <button class="btn btn-whatsapp btn-sm" onclick="sendInvoiceWhatsApp('${esc(inv.id)}')">واتساب</button>
+        ${num(inv.remaining) > 0 && !inv.returned ? `<button class="btn btn-success btn-sm" onclick="collectInvoiceDebt('${esc(inv.id)}')">تحصيل</button>` : ''}
+        ${!inv.returned && isAdmin() ? `<button class="btn btn-danger btn-sm" onclick="returnInvoice('${esc(inv.id)}')">مرتجع</button>` : ''}
+      </div>
+    </div>
+    <div class="grid grid-3 gap-2 mb-3">
+      <div class="card card-pad"><div class="text-xs text-muted">الإجمالي</div><div class="text-xl font-black">${fmtMoney(inv.total)}</div></div>
+      <div class="card card-pad"><div class="text-xs text-muted">المدفوع</div><div class="text-xl font-black text-green">${fmtMoney(inv.paid)}</div></div>
+      <div class="card card-pad"><div class="text-xs text-muted">المتبقي</div><div class="text-xl font-black text-amber">${fmtMoney(inv.remaining)}</div></div>
+    </div>
+    <div class="card card-pad mb-3">
+      <h3 class="font-black mb-2">بيانات العميل والدفع</h3>
+      <div class="grid grid-2 gap-2 text-sm">
+        <div>العميل: <strong>${esc(inv.customerName || '-')}</strong></div>
+        <div>الهاتف: <strong>${esc(inv.customerPhone || '-')}</strong></div>
+        <div>طريقة الدفع: <strong>${esc(inv.paymentMethod || '-')}</strong></div>
+        <div>حالة الفاتورة: <strong>${inv.returned ? 'مرتجع' : 'سارية'}</strong></div>
+      </div>
+      ${inv.notes ? `<div class="text-xs text-muted mt-2">ملاحظات: ${esc(inv.notes)}</div>` : ''}
+    </div>
+    <div class="card card-pad mb-3">
+      <h3 class="font-black mb-2">الأصناف</h3>
+      <div class="table-wrap"><table class="data-table">
+        <thead><tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr></thead>
+        <tbody>${items.map(row => `<tr><td>${esc(row.name || row.itemName || '-')}</td><td>${num(row.qty)}</td><td>${fmtMoney(row.price)}</td><td>${fmtMoney(num(row.qty) * num(row.price))}</td></tr>`).join('') || '<tr><td colspan="4">لا توجد تفاصيل أصناف.</td></tr>'}</tbody>
+      </table></div>
+    </div>
+    <div class="card card-pad">
+      <h3 class="font-black mb-2">السيريالات والضمان المرتبطة</h3>
+      <div class="table-wrap"><table class="data-table">
+        <thead><tr><th>السيريال</th><th>الصنف</th><th>الماركة / الموديل</th><th>الضمان حتى</th></tr></thead>
+        <tbody>${serials.map(item => `<tr><td dir="ltr">${esc(item.serial)}</td><td>${esc(item.itemName || '-')}</td><td>${esc([item.manufacturer || item.brand, item.model].filter(Boolean).join(' • ') || '-')}</td><td>${esc(item.warrantyEnd || '-')}</td></tr>`).join('') || '<tr><td colspan="4">لا توجد سيريالات مرتبطة بهذه الفاتورة.</td></tr>'}</tbody>
+      </table></div>
+    </div>
+  `;
+};
+
 window.renderInvoicesTableOnly = function () {
   const wrap = document.getElementById('invoices-table-wrap');
   if (!wrap) return;
@@ -921,6 +972,7 @@ window.renderInvoicesTableOnly = function () {
               <td class="${num(inv.remaining) > 0 ? 'text-amber font-bold' : 'text-muted'}">${fmtMoney(inv.remaining)}</td>
               <td>
                 <div class="flex flex-wrap gap-1">
+                  <button class="btn btn-primary btn-sm" onclick="openInvoiceWorkspace('${esc(inv.id)}')">فتح</button>
                   <button class="btn btn-ghost btn-sm" onclick="printInvoiceById('${esc(inv.id)}', false)">${icon('printer', 13)} A4</button>
                   <button class="btn btn-ghost btn-sm" onclick="printInvoiceById('${esc(inv.id)}', true)">${icon('invoices', 13)} 80mm</button>
                   <button class="btn btn-whatsapp btn-sm" onclick="sendInvoiceWhatsApp('${esc(inv.id)}')" title="إرسال واتساب">${icon('whatsapp', 13)}</button>
@@ -1067,7 +1119,7 @@ window.collectInvoiceDebt = function (id) {
       if (cust) cust.balance = Math.max(0, num(cust.balance) - amt);
       recordTreasuryTx('in', inv.accountId || 'ACC-CASH', amt, 'تحصيل فواتير آجلة', inv.number, `تحصيل من ${inv.customerName}`);
       saveDb();
-      renderInvoicesTableOnly();
+      refreshCurrentView();
       showToast('تم تحصيل الدفعة وتحديث الرصيد', 'success');
     }
   );
@@ -1095,7 +1147,7 @@ window.returnInvoice = function (id) {
       if (cust && num(inv.remaining) > 0) cust.balance = Math.max(0, num(cust.balance) - num(inv.remaining));
       if (num(inv.paid) > 0) recordTreasuryTx('out', inv.accountId || 'ACC-CASH', inv.paid, 'مرتجع مبيعات', inv.number, `رد قيمة فاتورة ${inv.customerName}`);
       saveDb();
-      renderInvoicesTableOnly();
+      refreshCurrentView();
       showToast('تم تنفيذ المرتجع وإعادة الأصناف للمخزن', 'success');
     },
     true

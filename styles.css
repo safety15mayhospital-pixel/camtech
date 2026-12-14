@@ -538,3 +538,9 @@ html.dark .tab-btn.active { color: #06121E; }
  .workspace-picker-grid { grid-template-columns:1fr; }
 }
 @media print { .workspace-tabs { display:none !important; } }
+
+.workspace-tab-duplicate {
+  width:24px; height:24px; flex:0 0 auto; border-radius:6px;
+  color:var(--text-muted); font-size:15px; line-height:1;
+}
+.workspace-tab-duplicate:hover { background:var(--accent-soft); color:var(--accent); }
