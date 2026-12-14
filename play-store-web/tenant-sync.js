@@ -94,6 +94,27 @@ window.CamTechTenantSync = (function () {
     return JSON.parse(JSON.stringify(database));
   }
 
+  async function normalizeSyncDatabase(database) {
+    const snapshot = cloneDatabase(database);
+    const serials = Array.isArray(snapshot.serialRegistry) ? snapshot.serialRegistry : [];
+    const seenSerials = new Set();
+    for (const record of serials) {
+      if (!record || typeof record !== 'object' || Array.isArray(record)) continue;
+      const serial = String(record.serial || '').trim();
+      if (!serial) throw new Error('يوجد سجل سيريال قديم بدون رقم تسلسلي؛ أوقفنا المزامنة دون تعديل البيانات.');
+      const normalized = serial.toUpperCase();
+      if (seenSerials.has(normalized)) throw new Error('يوجد سيريال مكرر داخل سجل الأجهزة: ' + serial + '؛ أوقفنا المزامنة دون تعديل البيانات.');
+      seenSerials.add(normalized);
+      if (record.id == null || !String(record.id).trim()) {
+        // Legacy purchase/sale flows stored serialRegistry rows without an id.
+        // Derive a deterministic key without rewriting the user's source data.
+        const digest = await hashRecord({ serial: normalized });
+        record.id = 'SERIAL-' + digest;
+      }
+    }
+    return snapshot;
+  }
+
   function assertSourceUnchanged(sourceSnapshotJson) {
     if (window.APP && window.APP.db && stableJson(window.APP.db) !== sourceSnapshotJson) {
       throw new Error('تم تعديل قاعدة البيانات المحلية أثناء المزامنة؛ أوقفنا العملية. أعد المعاينة ثم المزامنة.');
@@ -121,8 +142,11 @@ window.CamTechTenantSync = (function () {
       if (!binding && Object.keys(baseline.records).length) {
         throw new Error('يوجد خط أساس سابق دون ارتباط جهاز موثوق؛ أوقفنا المزامنة لمنع خلط الشركات والفروع.');
       }
-      const sourceSnapshot = cloneDatabase(database);
-      const sourceSnapshotJson = stableJson(sourceSnapshot);
+      const originalSnapshot = cloneDatabase(database);
+      const sourceSnapshotJson = stableJson(originalSnapshot);
+      // Normalize legacy serialRegistry rows on a working copy only. The
+      // original in-memory database is not touched during preview or sync.
+      const sourceSnapshot = await normalizeSyncDatabase(originalSnapshot);
       const sourceHash = await hashRecord(sourceSnapshot);
       const remoteRows = await tenant.listBusinessRecords(companyId, branchId);
       const localByKey = new Map();
