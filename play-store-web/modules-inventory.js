@@ -409,7 +409,6 @@ window.renderDraftPurchaseItems = function () {
     </div>
   `).join('');
 };
-};
 
 window.saveNewPurchase = function () {
   const db = APP.db;
