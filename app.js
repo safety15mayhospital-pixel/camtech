@@ -684,6 +684,7 @@ function openSwitchUserModal() {
             : `<button class="btn btn-primary btn-sm" onclick="switchUser('${esc(u.id)}')">${icon('lock', 14)} دخول</button>`}
         </div>
       `).join('')}
+      <button class="btn btn-ghost btn-sm" style="width:100%;margin-top:8px" onclick="localStorage.removeItem('camtech_trusted_login_v1'); closeModal(); showToast('سيُطلب PIN عند فتح البرنامج في المرة القادمة.','info')">إلغاء الدخول المباشر على هذا الجهاز</button>
     </div>
   `);
 }
