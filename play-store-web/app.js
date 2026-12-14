@@ -3,6 +3,8 @@
 window.APP = {
   db: null,
   currentView: 'dashboard',
+  openTabs: [],
+  activeTabId: null,
   serverOnline: false,
   saveTimer: null,
   views: {},
@@ -516,35 +518,46 @@ function renderSidebar() {
   });
 }
 
-function navigateTo(viewId) {
-  if (!VIEW_META[viewId]) viewId = 'dashboard';
-  if (!canAccess(viewId)) {
-    showToast('ليس لديك صلاحية للوصول إلى هذا القسم', 'error');
-    viewId = 'dashboard';
-  }
-  APP.currentView = viewId;
-  const [title, sub] = VIEW_META[viewId];
-  document.getElementById('page-title').textContent = title;
-  document.getElementById('page-subtitle').textContent = sub;
-  renderSidebar();
-  toggleSidebar(false);
-
-  const container = document.getElementById('app-content');
-  const renderer = APP.views[viewId];
-  if (typeof renderer === 'function') {
-    container.innerHTML = '';
-    renderer(container);
-  } else {
-    container.innerHTML = `<div class="card card-pad">جاري تحميل القسم...</div>`;
-  }
+function getWorkspaceTab(viewId) { return APP.openTabs.find(tab => tab.id === viewId) || null; }
+function renderWorkspaceTabs() {
+  const bar=document.getElementById('workspace-tabs'); if(!bar)return;
+  bar.innerHTML=APP.openTabs.filter(tab=>canAccess(tab.id)).map(tab=>{
+    const active=tab.id===APP.activeTabId;
+    return `<div class="workspace-tab ${active?'active':''}" role="presentation"><button class="workspace-tab-select" role="tab" aria-selected="${active}" onclick="activateWorkspaceTab('${tab.id}')">${esc(tab.title)}</button><button class="workspace-tab-close" onclick="closeWorkspaceTab('${tab.id}')" aria-label="إغلاق ${esc(tab.title)}" title="إغلاق التبويب">×</button></div>`;
+  }).join('')+`<button class="workspace-tab-add" onclick="openWorkspaceTabPicker()" title="فتح شاشة جديدة" aria-label="فتح شاشة جديدة">+</button>`;
 }
-
+function activateWorkspaceTab(viewId) {
+  if(!getWorkspaceTab(viewId)||!canAccess(viewId))return;
+  APP.activeTabId=viewId; APP.currentView=viewId;
+  document.querySelectorAll('.workspace-panel').forEach(p=>{p.hidden=p.dataset.view!==viewId;});
+  const [title,sub]=VIEW_META[viewId]; document.getElementById('page-title').textContent=title; document.getElementById('page-subtitle').textContent=sub;
+  renderWorkspaceTabs(); renderSidebar();
+}
+function openWorkspaceTabPicker() {
+  const choices=NAV_ITEMS.filter(item=>item.id&&canAccess(item.id)).map(item=>`<button class="workspace-picker-item" onclick="closeModal();navigateTo('${item.id}')">${icon(item.iconKey,16)}<span>${esc(item.label)}</span></button>`).join('');
+  openModal('فتح شاشة جديدة',`<div class="workspace-picker-grid">${choices}</div>`);
+}
+function closeWorkspaceTab(viewId) {
+  const index=APP.openTabs.findIndex(tab=>tab.id===viewId); if(index<0)return;
+  const wasActive=APP.activeTabId===viewId; const panel=document.getElementById('workspace-panel-'+viewId); if(panel)panel.remove();
+  APP.openTabs.splice(index,1);
+  if(!APP.openTabs.length){APP.activeTabId=null;navigateTo('dashboard');return;}
+  if(wasActive){const next=APP.openTabs[Math.max(0,index-1)]||APP.openTabs[0];activateWorkspaceTab(next.id);}else renderWorkspaceTabs();
+}
+function navigateTo(viewId) {
+  if(!VIEW_META[viewId])viewId='dashboard';
+  if(!canAccess(viewId)){showToast('ليس لديك صلاحية للوصول إلى هذا القسم','error');return;}
+  if(!getWorkspaceTab(viewId)){
+    APP.openTabs.push({id:viewId,title:VIEW_META[viewId][0]});
+    const panel=document.createElement('section');panel.id='workspace-panel-'+viewId;panel.className='workspace-panel';panel.dataset.view=viewId;panel.hidden=true;
+    document.getElementById('app-content').appendChild(panel);
+    const renderer=APP.views[viewId];if(typeof renderer==='function')renderer(panel);else panel.innerHTML='<div class="card card-pad">جاري تحميل القسم...</div>';
+  }
+  activateWorkspaceTab(viewId);toggleSidebar(false);
+}
 function refreshCurrentView() {
-  renderSidebar();
-  updateHeaderMeta();
-  const container = document.getElementById('app-content');
-  const renderer = APP.views[APP.currentView];
-  if (renderer) renderer(container);
+  renderSidebar();updateHeaderMeta();
+  const panel=document.getElementById('workspace-panel-'+APP.currentView);const renderer=APP.views[APP.currentView];if(panel&&renderer)renderer(panel);
 }
 
 function handleGlobalSearch(q) {
