@@ -671,8 +671,9 @@ function navigateTo(viewId, forceNew = false) {
   let tab = forceNew ? null : getWorkspaceTab(viewId);
   if (!tab) {
     const duplicateIndex = APP.openTabs.filter(item => (item.view || item.id) === viewId).length + 1;
-    const id = duplicateIndex === 1 ? viewId : viewId + '-' + APP.nextWorkspaceTabId++;
-    const title = duplicateIndex === 1 ? VIEW_META[viewId][0] : VIEW_META[viewId][0] + ' (' + duplicateIndex + ')';
+    const instanceNumber = APP.nextWorkspaceTabId++;
+    const id = duplicateIndex === 1 ? viewId : viewId + '-' + instanceNumber;
+    const title = duplicateIndex === 1 ? VIEW_META[viewId][0] : VIEW_META[viewId][0] + ' (' + instanceNumber + ')';
     tab = { id, view: viewId, title };
     APP.openTabs.push(tab);
     APP.workspaceTabStates[id] = createWorkspaceTabState(viewId);
@@ -699,9 +700,13 @@ function navigateTo(viewId, forceNew = false) {
 function refreshCurrentView() {
   renderSidebar();
   updateHeaderMeta();
-  const panel = document.getElementById('workspace-panel-' + APP.currentView);
+  const activeTab = getWorkspaceTabById(APP.activeTabId);
+  const panel = activeTab ? document.getElementById('workspace-panel-' + activeTab.id) : null;
   const renderer = APP.views[APP.currentView];
-  if (panel && renderer) renderer(panel);
+  if (panel && renderer) {
+    renderer(panel);
+    delete panel.dataset.needsRender;
+  }
 }
 
 function handleGlobalSearch(q) {
