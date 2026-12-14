@@ -382,7 +382,7 @@ window.addDraftPurchaseItem = function () {
 window.updateDraftPurchaseSerials = function (idx, value) {
   const row = APP._draftPurItems && APP._draftPurItems[idx];
   if (!row || !row.trackSerial) return;
-  row.serials = String(value || '').split(/\\r?\\n/).map(x => x.trim()).filter(Boolean);
+  row.serials = String(value || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean);
   const count = document.getElementById('pur-serial-count-' + idx);
   if (count) {
     const ok = row.serials.length === num(row.qty);
@@ -403,7 +403,7 @@ window.renderDraftPurchaseItems = function () {
       ${r.manufacturer || r.model ? `<div class="text-xs text-muted">${esc([r.manufacturer, r.model].filter(Boolean).join(' • '))}</div>` : ''}
       ${r.trackSerial ? `
         <label class="field-label mt-2">السيريالات — امسح كل جهاز في سطر مستقل (المطلوب ${r.qty})</label>
-        <textarea rows="3" id="pur-serials-${idx}" style="width:100%;direction:ltr;text-align:left;" placeholder="امسح السيريال ثم Enter لكل قطعة..." oninput="updateDraftPurchaseSerials(${idx}, this.value)">${esc((r.serials || []).join('\\n'))}</textarea>
+        <textarea rows="3" id="pur-serials-${idx}" style="width:100%;direction:ltr;text-align:left;" placeholder="امسح السيريال ثم Enter لكل قطعة..." oninput="updateDraftPurchaseSerials(${idx}, this.value)">${esc((r.serials || []).join('\n'))}</textarea>
         <div id="pur-serial-count-${idx}" class="text-xs ${(r.serials || []).length === num(r.qty) ? 'text-green' : 'text-amber'}">${(r.serials || []).length} / ${r.qty} سيريال</div>
       ` : '<div class="text-xs text-muted">هذا الصنف لا يتطلب تتبع السيريال.</div>'}
     </div>
