@@ -536,7 +536,11 @@ function createWorkspaceTabState(viewId) {
   if (viewId === 'pos') {
     return {
       posCart: [],
-      posState: { ...APP.posState, paid: '', discount: 0, taxRate: 0, notes: '', search: '', category: 'الكل' }
+      posState: {
+        customerId: 'CUST-00', paymentMethod: 'نقدي', accountId: 'ACC-CASH',
+        discount: 0, taxRate: 0, paid: '', notes: '', search: '',
+        category: 'الكل', priceTier: 'sell'
+      }
     };
   }
   if (viewId === 'invoices') return { invTab: 'list', invQuery: '', serialLookupQuery: '' };
@@ -714,7 +718,7 @@ function navigateTo(viewId, forceNew = false) {
   }
   let tab = forceNew ? null : getWorkspaceTab(viewId);
   if (!tab) {
-    const duplicateIndex = APP.openTabs.filter(item => (item.view || item.id) === viewId).length + 1;
+    const duplicateIndex = APP.openTabs.filter(item => !item.recordType && (item.view || item.id) === viewId).length + 1;
     const instanceNumber = APP.nextWorkspaceTabId++;
     const id = duplicateIndex === 1 ? viewId : viewId + '-' + instanceNumber;
     const title = duplicateIndex === 1 ? VIEW_META[viewId][0] : VIEW_META[viewId][0] + ' (' + instanceNumber + ')';
