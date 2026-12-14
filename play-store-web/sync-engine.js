@@ -269,6 +269,31 @@ window.SyncEngine = (function () {
     );
   }
 
+  const VAULT_DEVICE_KEY_IDB = 'camtech_vault_device_key_v1';
+
+  async function loadCachedVaultKey(expectedSalt) {
+    try {
+      const record = await idbGet(VAULT_DEVICE_KEY_IDB);
+      if (!record || record.version !== DB_VAULT_VERSION || !record.key || !record.salt) return null;
+      if (expectedSalt && record.salt !== bytesToBase64(expectedSalt)) return null;
+      if (!expectedSalt) databaseCryptoSalt = base64ToBytes(record.salt);
+      return record.key;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function cacheVaultKey() {
+    if (!databaseCryptoKey || !databaseCryptoSalt) return false;
+    // CryptoKey is stored as a non-extractable IndexedDB key; no plaintext passphrase is persisted.
+    return idbSet(VAULT_DEVICE_KEY_IDB, {
+      version: DB_VAULT_VERSION,
+      salt: bytesToBase64(databaseCryptoSalt),
+      key: databaseCryptoKey,
+      savedAt: new Date().toISOString()
+    });
+  }
+
   async function encryptDatabase(dbObj) {
     if (!databaseCryptoKey || !databaseCryptoSalt) throw new Error('خزنة قاعدة البيانات غير مفتوحة.');
     const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -379,6 +404,20 @@ window.SyncEngine = (function () {
       if (encrypted.iterations !== DB_KDF_ITERATIONS) throw new Error('إعدادات اشتقاق المفتاح داخل النسخة المشفرة غير صالحة.');
       databaseCryptoSalt = base64ToBytes(encrypted.salt);
       if (databaseCryptoSalt.length !== 16) throw new Error('ملح التشفير غير صالح؛ أوقفنا الفتح لحماية البيانات.');
+
+      // Reuse a non-extractable device-local CryptoKey when this device was previously trusted.
+      databaseCryptoKey = await loadCachedVaultKey(databaseCryptoSalt);
+      if (databaseCryptoKey) {
+        try {
+          await decryptDatabase(encrypted);
+          databaseVaultReady = true;
+          return true;
+        } catch (_) {
+          databaseCryptoKey = null;
+          await idbSet(VAULT_DEVICE_KEY_IDB, null);
+        }
+      }
+
       const passphrase = await requestVaultInput('قاعدة بيانات CamTech مشفرة. أدخل كلمة المرور الرئيسية لفتحها:');
       if (passphrase === null) throw new Error('تم إلغاء فتح قاعدة البيانات.');
       if (passphrase.length < 12) throw new Error('كلمة المرور الرئيسية يجب ألا تقل عن 12 حرفاً.');
@@ -386,6 +425,14 @@ window.SyncEngine = (function () {
       try { await decryptDatabase(encrypted); }
       catch (_) { databaseCryptoKey = null; throw new Error('كلمة المرور غير صحيحة أو أن النسخة المشفرة تالفة. لم يتم تعديل البيانات.'); }
     } else {
+      // If the first-run setup completed but the initial database was not written yet,
+      // reuse its device-local key instead of asking the owner to repeat setup.
+      databaseCryptoKey = await loadCachedVaultKey(null);
+      if (databaseCryptoKey) {
+        databaseVaultReady = true;
+        return true;
+      }
+
       let legacy = idbValue || lsValue;
       if (idbValue && lsValue && !isEncryptedEnvelope(idbValue) && !isEncryptedEnvelope(lsValue)) {
         const idbTime = Date.parse(idbValue._updatedAt || idbValue._savedAt || '') || 0;
@@ -409,6 +456,7 @@ window.SyncEngine = (function () {
       }
     }
     databaseVaultReady = true;
+    await cacheVaultKey();
     return true;
   }
 
