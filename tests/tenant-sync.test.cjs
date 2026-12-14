@@ -92,16 +92,17 @@ const sync = sandbox.window.CamTechTenantSync;
 
   // Legacy serialRegistry rows have no id in existing purchase/sale data.
   // Preview and sync derive a stable key without mutating the original database.
-  const legacySerialDb = { serialRegistry: [{ serial: 'SN-LEGACY-001', status: 'in_stock' }] };
-  result = await sync.syncBranch(legacySerialDb, 'company-A', 'branch-A', { dryRun: true });
+  db.serialRegistry = [{ serial: 'SN-LEGACY-001', status: 'in_stock' }];
+  result = await sync.syncBranch(db, 'company-A', 'branch-A', { dryRun: true });
   assert.equal(result.ok, true);
   assert.equal(result.planned.uploadNew, 1);
-  assert.equal(legacySerialDb.serialRegistry[0].id, undefined);
-  result = await sync.syncBranch(legacySerialDb, 'company-A', 'branch-A');
+  assert.equal(db.serialRegistry[0].id, undefined);
+  result = await sync.syncBranch(db, 'company-A', 'branch-A');
   assert.equal(result.ok, true);
   assert.equal(result.stats.uploadedNew, 1);
   assert.match(result.database.serialRegistry[0].id, /^SERIAL-[a-f0-9]{64}$/);
   assert.equal(remoteRows.find(x => x.entity_type === 'serialRegistry').record_id, result.database.serialRegistry[0].id);
+  db = result.database;
   sync.commitBaseline('company-A', 'branch-A', result.baseline);
 
   // Duplicate legacy serial numbers are rejected before any cloud write.
