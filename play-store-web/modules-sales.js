@@ -564,20 +564,35 @@ window.checkSerialDuplicateField = function (inp) {
   const hint = inp.parentElement.querySelector('.serial-dup-hint');
   if (!hint) return;
   if (!val) { hint.innerHTML = ''; return; }
-  const existsInReg = (APP.db.serialRegistry || []).some(s => !s.returned && String(s.serial).toLowerCase() === val);
+  const existing = (APP.db.serialRegistry || []).find(s => !s.returned && String(s.serial).trim().toLowerCase() === val);
   const allVals = Array.from(document.querySelectorAll('.cart-serial-field')).map(x => x.value.trim().toLowerCase()).filter(Boolean);
   const dupInModal = allVals.filter(v => v === val).length > 1;
-  if (existsInReg) hint.innerHTML = `<span class="badge badge-amber">مباع سابقاً</span>`;
-  else if (dupInModal) hint.innerHTML = `<span class="badge badge-red">مكرر</span>`;
+  if (dupInModal) hint.innerHTML = `<span class="badge badge-red">مكرر في الإدخال</span>`;
+  else if (existing && existing.status === 'in_stock' && existing.itemId === APP.posCart.find(r => r.serials && r.serials.includes(inp.value.trim()))?.itemId) hint.innerHTML = `<span class="badge badge-green">متاح بالمخزن</span>`;
+  else if (existing && existing.status === 'in_stock') hint.innerHTML = `<span class="badge badge-amber">مسجل لصنف آخر</span>`;
+  else if (existing) hint.innerHTML = `<span class="badge badge-amber">مباع / مسجل سابقاً</span>`;
   else hint.innerHTML = `<span class="text-green">${icon('check', 14)}</span>`;
 };
 
 window.saveCartSerialModal = function (idx) {
   const row = APP.posCart[idx];
+  if (!row) return;
+  const serials = Array.from(document.querySelectorAll('.cart-serial-field'))
+    .map(el => el.value.trim()).filter(Boolean);
+  const expected = Math.max(1, Math.round(num(row.qty)));
+  if (serials.length !== expected) return showToast(`أدخل ${expected} سيريال بالضبط لهذا الصنف.`, 'error');
+  const seen = new Set();
+  for (const serial of serials) {
+    const key = serial.toLowerCase();
+    if (seen.has(key)) return showToast('يوجد سيريال مكرر في نفس الصنف: ' + serial, 'error');
+    seen.add(key);
+    const existing = (APP.db.serialRegistry || []).find(s => !s.returned && String(s.serial).trim().toLowerCase() === key);
+    if (existing && (existing.status !== 'in_stock' || existing.itemId !== row.itemId)) {
+      return showToast('السيريال ' + serial + ' غير متاح لهذا الصنف أو سبق بيعه.', 'error');
+    }
+  }
   row.warrantyMonths = num(document.getElementById('cart-war-months').value);
-  row.serials = Array.from(document.querySelectorAll('.cart-serial-field'))
-    .map(el => el.value.trim())
-    .filter(Boolean);
+  row.serials = serials;
   closeModal();
   renderPosCartOnly();
 };
@@ -679,26 +694,41 @@ window.finalizePosInvoice = function (printMode) {
   const remaining = Math.max(0, total - paid);
 
   const invNo = nextDocNumber(db.invoices, 'number', 'INV-', 1001, 0, true);
+  const invoiceId = uid('INV');
   const nowIso = new Date().toISOString();
   const soldYmd = nowIso.slice(0, 10);
+  db.serialRegistry = Array.isArray(db.serialRegistry) ? db.serialRegistry : [];
+  for (const row of APP.posCart) {
+    const invItem = db.items.find(i => i.id === row.itemId);
+    if (invItem && invItem.trackSerial) {
+      const required = Math.max(1, Math.round(num(row.qty)));
+      if ((row.serials || []).length !== required) return showToast(`الصنف "${row.name}" يحتاج ${required} سيريال قبل إتمام البيع.`, 'error');
+    }
+    for (const sr of (row.serials || [])) {
+      const existing = db.serialRegistry.find(x => !x.returned && String(x.serial).trim().toLowerCase() === String(sr).trim().toLowerCase());
+      if (existing && (existing.status !== 'in_stock' || existing.itemId !== row.itemId)) {
+        return showToast('السيريال ' + sr + ' غير متاح بالمخزن أو مرتبط بصنف آخر.', 'error');
+      }
+    }
+  }
   let totalCost = 0;
 
   for (const row of APP.posCart) {
     totalCost += num(row.qty) * num(row.cost);
     const invItem = db.items.find(i => i.id === row.itemId);
     if (invItem) invItem.stock = num(invItem.stock) - num(row.qty);
-    if (row.serials && row.serials.length) {
-      for (const sr of row.serials) {
-        db.serialRegistry.unshift({
-          serial: sr,
-          itemId: row.itemId,
-          itemName: row.name,
-          invoiceNo: invNo,
-          customerName: cust.name,
-          soldDate: soldYmd,
-          warrantyEnd: num(row.warrantyMonths) > 0 ? addMonthsYmd(soldYmd, row.warrantyMonths) : 'بدون ضمان'
-        });
-      }
+    for (const sr of (row.serials || [])) {
+      const warrantyMonths = num(row.warrantyMonths);
+      const serialRecord = db.serialRegistry.find(x => !x.returned && String(x.serial).trim().toLowerCase() === String(sr).trim().toLowerCase());
+      const saleData = {
+        itemId: row.itemId, itemName: row.name, status: 'sold',
+        invoiceNo: invNo, soldInvoiceId: invoiceId, soldInvoiceNo: invNo,
+        customerName: cust.name, customerId: cust.id, soldDate: soldYmd,
+        warrantyMonths, warrantyStart: soldYmd,
+        warrantyEnd: warrantyMonths > 0 ? addMonthsYmd(soldYmd, warrantyMonths) : 'بدون ضمان'
+      };
+      if (serialRecord) Object.assign(serialRecord, saleData);
+      else db.serialRegistry.unshift({ serial: sr, ...saleData });
     }
   }
 
@@ -710,7 +740,7 @@ window.finalizePosInvoice = function (printMode) {
   }
 
   const invoice = {
-    id: uid('INV'),
+    id: invoiceId,
     number: invNo,
     date: nowIso,
     customerId: cust.id,
