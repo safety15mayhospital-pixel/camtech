@@ -521,7 +521,7 @@ function renderSidebar() {
 }
 
 function getWorkspaceTab(viewId) {
-  return APP.openTabs.find(tab => (tab.view || tab.id) === viewId) || null;
+  return APP.openTabs.find(tab => !tab.recordType && (tab.view || tab.id) === viewId) || null;
 }
 
 function getWorkspaceTabById(tabId) {
@@ -545,7 +545,7 @@ function createWorkspaceTabState(viewId) {
 }
 
 function captureWorkspaceTabState(tab) {
-  if (!tab) return;
+  if (!tab || tab.recordType) return;
   const state = APP.workspaceTabStates[tab.id] || (APP.workspaceTabStates[tab.id] = createWorkspaceTabState(tab.view || tab.id));
   const view = tab.view || tab.id;
   if (view === 'pos') {
@@ -561,7 +561,7 @@ function captureWorkspaceTabState(tab) {
 }
 
 function restoreWorkspaceTabState(tab) {
-  if (!tab) return;
+  if (!tab || tab.recordType) return;
   const view = tab.view || tab.id;
   const state = APP.workspaceTabStates[tab.id] || (APP.workspaceTabStates[tab.id] = createWorkspaceTabState(view));
   if (view === 'pos') {
@@ -583,7 +583,7 @@ function renderWorkspaceTabs() {
   bar.innerHTML = tabs.map(tab => {
     const active = tab.id === APP.activeTabId;
     const view = tab.view || tab.id;
-    const canDuplicate = ['pos', 'invoices', 'customers'].includes(view);
+    const canDuplicate = !tab.recordType && ['pos', 'invoices', 'customers'].includes(view);
     return `<div class="workspace-tab ${active ? 'active' : ''}" role="presentation">
       <button class="workspace-tab-select" role="tab" aria-selected="${active}" onclick="activateWorkspaceTab('${tab.id}')">${esc(tab.title)}</button>
       ${canDuplicate ? `<button class="workspace-tab-duplicate" onclick="duplicateWorkspaceTab('${tab.id}')" aria-label="فتح نسخة مستقلة من ${esc(tab.title)}" title="فتح نسخة مستقلة">⧉</button>` : ''}
@@ -617,9 +617,7 @@ function activateWorkspaceTab(tabId) {
   });
   const panel = document.getElementById('workspace-panel-' + tab.id);
   if (panel && (panel.dataset.needsRender === 'true' || !panel.childElementCount)) {
-    const renderer = APP.views[viewId];
-    if (typeof renderer === 'function') renderer(panel);
-    else panel.innerHTML = '<div class="card card-pad">جاري تحميل القسم...</div>';
+    renderWorkspaceTabContent(tab, panel);
     delete panel.dataset.needsRender;
   }
   const [title, sub] = VIEW_META[viewId];
@@ -633,6 +631,52 @@ function duplicateWorkspaceTab(tabId) {
   const source = getWorkspaceTabById(tabId);
   if (!source) return;
   navigateTo(source.view || source.id, true);
+}
+
+function renderWorkspaceTabContent(tab, panel) {
+  if (!tab || !panel) return;
+  if (tab.recordType === 'invoice' && typeof window.renderInvoiceWorkspace === 'function') {
+    window.renderInvoiceWorkspace(panel, tab.recordId);
+    return;
+  }
+  if (tab.recordType === 'customer' && typeof window.renderCustomerWorkspace === 'function') {
+    window.renderCustomerWorkspace(panel, tab.recordId);
+    return;
+  }
+  const renderer = APP.views[tab.view || tab.id];
+  if (typeof renderer === 'function') renderer(panel);
+  else panel.innerHTML = '<div class="card card-pad">جاري تحميل القسم...</div>';
+}
+
+function openRecordWorkspaceTab(recordType, recordId) {
+  const config = recordType === 'invoice'
+    ? { view: 'invoices', collection: APP.db.invoices || [], title: item => 'فاتورة ' + item.number }
+    : recordType === 'customer'
+      ? { view: 'customers', collection: APP.db.customers || [], title: item => 'العميل: ' + item.name }
+      : null;
+  if (!config || !canAccess(config.view)) return;
+  const record = config.collection.find(item => item.id === recordId);
+  if (!record) return showToast('السجل المطلوب غير موجود', 'error');
+  const id = recordType + '-record-' + APP.nextWorkspaceTabId++;
+  const tab = { id, view: config.view, title: config.title(record), recordType, recordId };
+  APP.openTabs.push(tab);
+  const panel = document.createElement('section');
+  panel.id = 'workspace-panel-' + id;
+  panel.className = 'workspace-panel';
+  panel.dataset.view = config.view;
+  panel.dataset.tabId = id;
+  panel.hidden = true;
+  document.getElementById('app-content').appendChild(panel);
+  activateWorkspaceTab(id);
+  toggleSidebar(false);
+}
+
+function openInvoiceWorkspace(invoiceId) {
+  openRecordWorkspaceTab('invoice', invoiceId);
+}
+
+function openCustomerWorkspace(customerId) {
+  openRecordWorkspaceTab('customer', customerId);
 }
 
 function openWorkspaceTabPicker() {
@@ -702,9 +746,8 @@ function refreshCurrentView() {
   updateHeaderMeta();
   const activeTab = getWorkspaceTabById(APP.activeTabId);
   const panel = activeTab ? document.getElementById('workspace-panel-' + activeTab.id) : null;
-  const renderer = APP.views[APP.currentView];
-  if (panel && renderer) {
-    renderer(panel);
+  if (panel) {
+    renderWorkspaceTabContent(activeTab, panel);
     delete panel.dataset.needsRender;
   }
 }
