@@ -1,7 +1,9 @@
-const { app, BrowserWindow, shell, dialog } = require("electron");
+const { app, BrowserWindow, shell } = require("electron");
 const { autoUpdater } = require("electron-updater");
 const path = require("path");
 
+// Download updates silently. Install them automatically when the user exits
+// the application, so an update never interrupts an active work session.
 autoUpdater.autoDownload = true;
 autoUpdater.autoInstallOnAppQuit = true;
 
@@ -12,17 +14,10 @@ function configureAutoUpdates() {
     console.error("CamTech update error:", error);
   });
 
-  autoUpdater.on("update-downloaded", async () => {
-    const result = await dialog.showMessageBox({
-      type: "info",
-      buttons: ["إعادة التشغيل والتحديث", "لاحقاً"],
-      defaultId: 0,
-      cancelId: 1,
-      title: "تحديث CamTech جاهز",
-      message: "تم تنزيل تحديث جديد لبرنامج CamTech. هل تريد تثبيته الآن؟",
-      detail: "يمكنك اختيار لاحقاً، وسيتم تثبيت التحديث عند إغلاق البرنامج."
+  autoUpdater.on("update-downloaded", (info) => {
+    console.info("CamTech update downloaded; it will be installed when the app exits.", {
+      version: info && info.version
     });
-    if (result.response === 0) autoUpdater.quitAndInstall();
   });
 
   setTimeout(() => {
