@@ -1,8 +1,8 @@
-﻿{
+{
   "id": "/",
-  "name": "نظام إدارة الكمبيوتر وكاميرات المراقبة والتيار الخفيف Pro",
-  "short_name": "CamTech",
-  "description": "برنامج متكامل لإدارة محلات الكمبيوتر، كاميرات المراقبة، الأنظمة الأمنية، والتيار الخفيف (بيع، توريد، تركيب، صيانة، مخازن وحسابات)",
+  "name": "كاميرتك سمارت - Kameretak Smart",
+  "short_name": "كاميرتك سمارت",
+  "description": "نظام ذكي لإدارة الكمبيوتر وكاميرات المراقبة والأنظمة الأمنية والتيار الخفيف والمبيعات والمشروعات والصيانة.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -11,14 +11,18 @@
   "lang": "ar",
   "background_color": "#0A0F16",
   "theme_color": "#0E1622",
-  "categories": ["business", "productivity", "finance"],
+  "categories": [
+    "business",
+    "productivity",
+    "finance"
+  ],
   "screenshots": [
     {
       "src": "screenshot-mobile-1.png",
       "sizes": "540x960",
       "type": "image/png",
       "form_factor": "narrow",
-      "label": "لوحة التحكم على الموبايل - CamTech"
+      "label": "لوحة التحكم على الموبايل - كاميرتك سمارت"
     }
   ],
   "icons": [
@@ -48,4 +52,3 @@
     }
   ]
 }
-
