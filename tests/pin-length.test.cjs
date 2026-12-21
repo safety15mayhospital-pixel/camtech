@@ -16,7 +16,7 @@ for (const user of [null, {}, { pinHash: {} }, { pinHash: { length: 3 } }, { pin
   assert.equal(getPinLength(user), 4);
 }
 assert.match(source, /const maxLen = getPinLength\(u\);/);
-assert.match(source, /function validNewPin\\(pin\\) \\{\\s*return \\/\\^\\\\d\\{4\\}\\$\\/\\.test/);
+assert.ok(source.includes(String.raw`return /^\d{4}$/.test(String(pin || ''));`));
 assert.ok(source.includes('maxlength="4" placeholder="4 أرقام"'));
 assert.ok(source.includes('يجب أن يكون الرمز 4 أرقام بالضبط.'));
 assert.match(source, /const targetLen = getPinLength\(u\);/);
