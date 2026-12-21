@@ -698,6 +698,7 @@ window.finalizePosInvoice = function (printMode) {
   const nowIso = new Date().toISOString();
   const soldYmd = nowIso.slice(0, 10);
   db.serialRegistry = Array.isArray(db.serialRegistry) ? db.serialRegistry : [];
+  const invoiceSerials = new Set();
   for (const row of APP.posCart) {
     const invItem = db.items.find(i => i.id === row.itemId);
     if (invItem && invItem.trackSerial) {
@@ -705,7 +706,13 @@ window.finalizePosInvoice = function (printMode) {
       if ((row.serials || []).length !== required) return showToast(`الصنف "${row.name}" يحتاج ${required} سيريال قبل إتمام البيع.`, 'error');
     }
     for (const sr of (row.serials || [])) {
-      const existing = db.serialRegistry.find(x => !x.returned && String(x.serial).trim().toLowerCase() === String(sr).trim().toLowerCase());
+      const serialKey = String(sr || '').trim().toLowerCase();
+      if (!serialKey) return showToast('يوجد سيريال فارغ؛ راجع بيانات الصنف قبل إتمام البيع.', 'error');
+      if (invoiceSerials.has(serialKey)) {
+        return showToast('السيريال ' + sr + ' مكرر داخل نفس الفاتورة، ولا يمكن بيع الجهاز مرتين.', 'error');
+      }
+      invoiceSerials.add(serialKey);
+      const existing = db.serialRegistry.find(x => !x.returned && String(x.serial).trim().toLowerCase() === serialKey);
       if (existing && (existing.status !== 'in_stock' || existing.itemId !== row.itemId)) {
         return showToast('السيريال ' + sr + ' غير متاح بالمخزن أو مرتبط بصنف آخر.', 'error');
       }
