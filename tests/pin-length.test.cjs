@@ -16,6 +16,9 @@ for (const user of [null, {}, { pinHash: {} }, { pinHash: { length: 3 } }, { pin
   assert.equal(getPinLength(user), 4);
 }
 assert.match(source, /const maxLen = getPinLength\(u\);/);
+assert.ok(source.includes(String.raw`return /^\d{4}$/.test(String(pin || ''));`));
+assert.ok(source.includes('maxlength="4" placeholder="4 أرقام"'));
+assert.ok(source.includes('يجب أن يكون الرمز 4 أرقام بالضبط.'));
 assert.match(source, /const targetLen = getPinLength\(u\);/);
 const verifyStart = source.indexOf('async function verifyPinHash(');
 const verifyEnd = source.indexOf('\nfunction validNewPin', verifyStart);
@@ -24,4 +27,4 @@ const verifySource = source.slice(verifyStart, verifyEnd);
 assert.match(verifySource, /iterations < 100000 \|\| iterations > 1000000/);
 assert.match(verifySource, /saltBytes.length !== 16/);
 assert.match(verifySource, /expectedHash.length !== 32/);
-console.log('PIN regression tests passed (4–12 digit lengths and malformed-hash cost limits).');
+console.log('PIN regression tests passed (exactly 4 digits for new PINs; legacy PIN lengths remain readable).');
