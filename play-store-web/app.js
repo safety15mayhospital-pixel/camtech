@@ -919,7 +919,7 @@ async function verifyPinHash(pin, record) {
 }
 
 function validNewPin(pin) {
-  return /^\d{4,12}$/.test(String(pin || ''));
+  return /^\d{4}$/.test(String(pin || ''));
 }
 
 // طول PIN محفوظ داخل سجل التجزئة؛ hash نفسه كائن وليس نص PIN.
@@ -932,8 +932,8 @@ function getPinLength(user) {
 function openSetPinModal(u, firstSetup = false) {
   openModal(firstSetup ? 'تأمين حساب المدير' : `إنشاء رمز PIN — ${u.name}`, `
     <div class="flex flex-col gap-3">
-      <p class="text-sm text-sub">${firstSetup ? 'تم إيقاف رمز المدير الافتراضي. أنشئ رمزاً جديداً من 4 إلى 12 رقماً للمتابعة.' : 'أنشئ رمز PIN من 4 إلى 12 رقماً لهذا المستخدم.'}</p>
-      <div><label class="field-label">رمز PIN الجديد</label><input id="new-pin-value" type="password" inputmode="numeric" autocomplete="new-password" maxlength="12" placeholder="4 إلى 12 رقماً"></div>
+      <p class="text-sm text-sub">${firstSetup ? 'تم إيقاف رمز المدير الافتراضي. أنشئ رمزاً جديداً من 4 أرقام للمتابعة.' : 'أنشئ رمز PIN من 4 أرقام لهذا المستخدم.'}</p>
+      <div><label class="field-label">رمز PIN الجديد</label><input id="new-pin-value" type="password" inputmode="numeric" autocomplete="new-password" maxlength="4" placeholder="4 أرقام"></div>
       <div><label class="field-label">تأكيد رمز PIN</label><input id="new-pin-confirm" type="password" inputmode="numeric" autocomplete="new-password" maxlength="12" placeholder="أعد إدخال الرمز"></div>
       <div id="new-pin-error" class="text-xs" style="color:#ef4444;display:none"></div>
     </div>
@@ -947,7 +947,7 @@ window.saveNewUserPin = async function (userId, firstSetup) {
   const err = document.getElementById('new-pin-error');
   const fail = message => { if (err) { err.textContent = message; err.style.display = 'block'; } };
   if (!u) return;
-  if (!validNewPin(pin)) return fail('يجب أن يكون الرمز من 4 إلى 12 رقماً.');
+  if (!validNewPin(pin)) return fail('يجب أن يكون الرمز 4 أرقام بالضبط.');
   if (pin !== confirmPin) return fail('الرمزان غير متطابقين.');
   try {
     u.pinHash = await derivePinHash(pin);
