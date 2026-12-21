@@ -1,10 +1,10 @@
 ﻿{
-  "id": "/",
+  "id": "/camtech/",
   "name": "نظام إدارة الكمبيوتر وكاميرات المراقبة والتيار الخفيف Pro",
   "short_name": "CamTech",
   "description": "برنامج متكامل لإدارة محلات الكمبيوتر، كاميرات المراقبة، الأنظمة الأمنية، والتيار الخفيف (بيع، توريد، تركيب، صيانة، مخازن وحسابات)",
-  "start_url": "/",
-  "scope": "/",
+  "start_url": "/camtech/",
+  "scope": "/camtech/",
   "display": "standalone",
   "orientation": "any",
   "dir": "rtl",
