@@ -415,7 +415,77 @@ window.printPnlReport = function () {
 };
 
 // ============================================================================
-// 12. الإعدادات والنسخ الاحتياطي (Settings & Backups)
+ // 12. إدارة المستخدمين والصلاحيات (User Management)
+ // ============================================================================
+APP.views.users = function (el) {
+  const users = Array.isArray(APP.db.users) ? APP.db.users : [];
+  const activeId = (APP.db.settings || {}).activeUserId;
+  const roleInfo = {
+    admin: { label: 'مدير شامل', detail: 'كل أقسام البرنامج وإدارة المستخدمين والإعدادات.' },
+    cashier: { label: 'مبيعات وكاشير', detail: 'لوحة التحكم، البيع، الفواتير، المقايسات، العملاء، المخزن، والصيانة.' },
+    tech: { label: 'مهندس / فني', detail: 'لوحة التحكم، المشاريع، الحاسبة، الصيانة، المخزن، والمقايسات.' }
+  };
+  const admins = users.filter(u => u.role === 'admin').length;
+  const withoutPin = users.filter(u => !u.pinHash).length;
+  el.innerHTML = `
+    <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+      <div>
+        <h2 class="font-black text-lg">إدارة المستخدمين</h2>
+        <p class="text-sm text-sub">أضف حساباً مستقلاً لكل موظف وحدد مستوى الوصول المناسب له.</p>
+      </div>
+      <button class="btn btn-primary" onclick="openUserEditor()">${icon('plus', 15)} إضافة مستخدم</button>
+    </div>
+    <div class="grid grid-3 gap-3 mb-4">
+      <div class="card card-pad"><div class="text-xs text-sub">إجمالي المستخدمين</div><div class="font-black text-2xl">${users.length}</div></div>
+      <div class="card card-pad"><div class="text-xs text-sub">المديرون</div><div class="font-black text-2xl">${admins}</div></div>
+      <div class="card card-pad"><div class="text-xs text-sub">بحاجة إلى PIN</div><div class="font-black text-2xl">${withoutPin}</div></div>
+    </div>
+    <div class="card card-pad mb-4">
+      <h3 class="font-black mb-3">مستويات الصلاحيات المتاحة</h3>
+      <div class="grid grid-3 gap-3">
+        ${Object.entries(roleInfo).map(([role, info]) => `
+          <div class="elevated p-3">
+            <div class="font-bold mb-1">${esc(info.label)}</div>
+            <div class="text-xs text-sub">${esc(info.detail)}</div>
+          </div>
+        `).join('')}
+      </div>
+      <p class="text-xs text-muted mt-3">الصلاحيات الحالية مبنية على أدوار جاهزة. المدير فقط يستطيع إضافة المستخدمين وتعديلهم وحذفهم.</p>
+    </div>
+    <div class="card card-pad">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <h3 class="font-black">حسابات الموظفين</h3>
+        <span class="text-xs text-sub">${users.length} حساب</span>
+      </div>
+      ${users.length ? `
+        <div class="flex flex-col gap-2">
+          ${users.map(u => {
+            const role = roleInfo[u.role] || { label: 'دور غير معروف', detail: '' };
+            const isActive = u.id === activeId;
+            return `
+              <div class="elevated p-3 flex flex-wrap items-center justify-between gap-3">
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <strong>${esc(u.name)}</strong>
+                    <span class="badge ${u.role === 'admin' ? 'badge-green' : 'badge-blue'}">${esc(role.label)}</span>
+                    ${isActive ? '<span class="badge badge-green">نشط حالياً</span>' : ''}
+                  </div>
+                  <div class="text-xs text-sub mt-1">${u.pinHash ? 'محمي برمز PIN' : 'لم يتم إعداد PIN بعد'} · ${esc(role.detail)}</div>
+                </div>
+                <div class="flex flex-wrap gap-1">
+                  <button class="btn btn-ghost btn-sm" onclick="openUserEditor('${esc(u.id)}')">تعديل الدور</button>
+                  <button class="btn btn-ghost btn-sm" onclick="setUserPin('${esc(u.id)}')">${u.pinHash ? 'تغيير PIN' : 'تعيين PIN'}</button>
+                  <button class="btn btn-danger btn-sm" onclick="deleteManagedUser('${esc(u.id)}')">حذف</button>
+                </div>
+              </div>`;
+          }).join('')}
+        </div>` : '<div class="empty-state p-4 text-center">لا يوجد مستخدمون مسجلون.</div>'}
+    </div>
+  `;
+};
+
+// ============================================================================
+// 13. الإعدادات والنسخ الاحتياطي (Settings & Backups)
 // ============================================================================
 APP.views.settings = function (el) {
   const s = APP.db.settings;
@@ -498,17 +568,6 @@ APP.views.settings = function (el) {
           <div id="camtech-tenant-status" class="text-xs text-sub mt-3" role="status">لم يتم اختبار اتصال Supabase من هذا الجهاز.</div>
         </div>
 
-        <div class="card card-pad">
-          <h3 class="font-black text-base mb-2 flex items-center gap-2">${icon('user', 18)} المستخدمون وصلاحيات الدخول</h3>
-          <div class="flex justify-end mb-2"><button class="btn btn-primary btn-sm" onclick="openUserEditor()">${icon('plus', 14)} إضافة مستخدم</button></div>
-          <div class="flex flex-col gap-2">
-            ${(APP.db.users || []).map(u => `
-              <div class="elevated p-2 flex flex-wrap items-center justify-between gap-2">
-                <div><strong>${esc(u.name)}</strong> <span class="text-xs text-muted">(${u.role === 'admin' ? 'مدير شامل' : u.role === 'cashier' ? 'مبيعات وكاشير' : u.role === 'tech' ? 'مهندس/فني' : 'دور غير معروف'})</span><div class="text-xs text-sub">${u.pinHash ? 'محمي برمز PIN' : 'لم يتم إعداد PIN'}${u.id === (APP.db.settings || {}).activeUserId ? ' • المستخدم الحالي' : ''}</div></div>
-                <div class="flex gap-1"><button class="btn btn-ghost btn-sm" onclick="openUserEditor('${esc(u.id)}')">تعديل</button><button class="btn btn-ghost btn-sm" onclick="setUserPin('${esc(u.id)}')">PIN</button><button class="btn btn-danger btn-sm" onclick="deleteManagedUser('${esc(u.id)}')">حذف</button></div>
-              </div>
-            `).join('')}
-          </div>
         </div>
       </div>
 
