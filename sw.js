@@ -1,4 +1,4 @@
-const CACHE_NAME = 'camtech-v8-phase15-tenant-sync';
+const CACHE_NAME = 'camtech-v8-phase16-users-page';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
