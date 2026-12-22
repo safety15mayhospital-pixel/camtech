@@ -43,7 +43,7 @@ const NAV_ITEMS = [
   { id: 'finance', label: 'الخزينة والمصروفات والتقارير', iconKey: 'finance' },
   { id: 'settings', label: 'الإعدادات والنسخ الاحتياطي', iconKey: 'settings' },
   { group: 'إدارة النظام' },
-  { id: 'users', label: 'المستخدمون والصلاحيات', iconKey: 'users' }
+  { id: 'users', label: 'المستخدمون والصلاحيات', iconKey: 'user' }
 ];
 
 const VIEW_META = {
